@@ -1,3 +1,4 @@
+import { meetingParticipants } from "./meeting-participants.js";
 import { buildMinutesDocument, meetingOverview, plannedAgendaTime, isSystemThanks } from "./meeting-minutes.js";
 
 export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organizationPath, canOperate, isAdminView,
@@ -109,7 +110,8 @@ export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organ
       ${meeting.summary ? `<p class="mw-meeting-summary">${e(meeting.summary)}</p>` : ""}
       <div class="mw-header-bottom"><span class="mw-muted">召集人 ${e(meeting.creator || "未记录")}</span><div class="mw-header-actions">
         ${editable ? `<button class="secondary meeting-agenda-picker-btn" type="button" data-meeting-id="${meeting.id}">添加预设议题</button><button class="secondary" type="button" data-mw-custom>自定义议题</button>` : ""}
-        <button class="secondary meeting-attendance-btn" type="button" data-meeting-id="${meeting.id}">${isAdminView() && !locked ? "签到" : "查看签到"}</button>
+        <button class="secondary meeting-attendance-btn" type="button" data-meeting-id="${meeting.id}">${state.user && state.user.role !== "guest" && !locked ? "签到" : "查看签到"}</button>
+        ${isAdminView() && !locked ? `<button class="secondary meeting-participants-edit-btn" type="button" data-meeting-id="${meeting.id}">更新参会人</button>` : ""}
       </div></div>
       ${isAdminView() && !meeting.inherited ? `<div class="mw-lifecycle" aria-label="会议阶段">${Object.entries(statusMeta).map(([value, meta]) => `<button type="button" data-meeting-id="${meeting.id}" data-meeting-status="${value}" aria-pressed="${normalizeStatus(meeting.status) === value}">${meta[0]}</button>`).join("")}${!locked ? `<button type="button" class="meeting-copy-agenda-btn" data-meeting-id="${meeting.id}">沿用上场议题</button>` : ""}</div>` : ""}
     </header>
@@ -123,7 +125,7 @@ export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organ
       <select id="mwDownloadFormat" aria-label="纪要下载格式"><option value="html">HTML 文档</option><option value="md">Markdown</option></select><button class="secondary" type="button" data-mw-export="download" disabled>下载</button>
       <button type="button" data-mw-export="email" disabled>生成邮件</button></div></div>
       <p id="mwDocumentState" role="status"></p><div id="mwDocumentPreview" class="mw-document-paper"></div>` : ""}
-    ${panel === "attendance" ? `<section class="mw-attendance">${renderAttendanceSummary(meeting)}<div class="mw-attendance-people">${state.meetingUsers.map((user) => {
+    ${panel === "attendance" ? `<section class="mw-attendance">${renderAttendanceSummary(meeting)}<div class="mw-attendance-people">${meetingParticipants(meeting, state.meetingUsers).map((user) => {
       const record = (meeting.attendance || []).find((row) => Number(row.user_id) === Number(user.id));
       return `<div><span>${e(user.display_name)}</span><span class="mw-attendance-state ${record?.status || ""}">${({ present: "出席", late: "迟到", leave: "请假", absent: "缺席" })[record?.status] || "未签到"}</span></div>`;
     }).join("") || '<p class="mw-empty">当前团队暂无参会成员</p>'}</div><details class="mw-month-attendance"><summary>本月参会统计</summary>${renderAttendanceDashboard(state.meetings)}</details></section>` : ""}

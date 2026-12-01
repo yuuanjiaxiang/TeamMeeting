@@ -127,6 +127,8 @@ node plugins/dsh-team-audit/bin/audit-run.mjs --session SESSION_ID --kind test -
 
 已完成本地 HTTP 权限/组织隔离、原子补传、并发去重、证据门禁、评审失效验证，以及桌面和 390px 窄屏的列表、详情、评审保存、版本对照检查。插件测试为 12 项通过、1 项 Cordis 实机测试跳过；远端二开 DSH、内网证书及 100 人长期真实负载仍需现场验证。
 
+提交前已合并远端会议参会人、Thank You 词云、Linux 部署及响应式更新。合并后的 AI 模块与会议参会人回归通过；Thank You 接口检查通过，但分析脚本回归被本机 Windows Python 缺少 `tzdata` 中断（`ZoneInfoNotFoundError: Asia/Shanghai`），不能记为整套通过，需在具备时区数据库的环境补跑。未为此次合并改动其业务逻辑。
+
 需要带样例的独立体验环境时，运行 `python scripts/ai_audit_preview.py --port 8010`，访问 `http://127.0.0.1:8010/org/ess?view=ai-audit`，演示账号 `admin / admin123`。此脚本使用临时数据库且只监听本机；所有样例带 `[DEMO]`，不会写入原数据库。不同端口仍共享浏览器 Cookie 域，切回正式本地端口可能需要重新登录。不要把演示账号或脚本用于公网部署。
 
 ```powershell

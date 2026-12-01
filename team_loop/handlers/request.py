@@ -625,6 +625,8 @@ class RequestHandlerMixin:
         self.api_user = user
         parts = path.strip("/").split("/")
         action = {"GET": "view", "POST": "create", "PATCH": "edit", "DELETE": "delete"}.get(method, "view")
+        if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
+            action = "view"
         self.require_module(user, self.module_for_path(path), action)
 
         if path == "/api/team-posts":
@@ -881,6 +883,9 @@ class RequestHandlerMixin:
             return self.delete_shift(int(parts[2]))
         if path == "/api/dashboards/shifts" and method == "GET":
             return self.shift_dashboard(query)
+
+        if path == "/api/thank-you/insights" and method == "GET":
+            return self.thank_you_insights(query, user)
 
         if path == "/api/thank-you":
             if method == "GET":
