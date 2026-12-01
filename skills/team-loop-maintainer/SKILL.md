@@ -27,6 +27,14 @@ Use these references conditionally:
 
 ## Implement changes
 
+### AI engineering audit
+
+- Read `docs/AI_AUDIT.md`. Keep telemetry projections and acceptance gates in `team_loop/ai_audit.py`, scoped routes in `handlers/ai_audit.py`, and UI in `static/ai-audit.js/css`.
+- Never change SSO to integrate the DSH collector. Bind write-only token hashes to active users and exact home teams; deny guest access and client-submitted human reviews.
+- Preserve immutable event IDs, atomic batches and sequence-based projections. Changed candidates, checks, policies or capability snapshots invalidate approval. Reject aggregate-only reports at the acceptance gate.
+- Do not claim client reports are cryptographically independent evidence or compare capability improvements across mismatched baselines/model/environment/test sets.
+- Run `scripts/ai_audit_smoke_test.py` and plugin Node tests from the plugin directory. Report skipped Cordis/remote integration tests honestly.
+
 ### Product and UI
 
 - Keep operational pages compact, scannable, and task-focused.

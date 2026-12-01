@@ -1,0 +1,11 @@
+# 复制到自己的 --patch 文件中修改。patch 的 config 是整块覆盖。
+- id: team-audit
+  config:
+    memberId: member-01
+    endpoint: http://127.0.0.1:8790
+    workspaceRoot: 'C:/work/RS'
+    rulesFiles:
+      - AGENTS.md
+    skillsFiles:
+      - .skills/eh-repair/SKILL.md
+    flushIntervalMs: 10000

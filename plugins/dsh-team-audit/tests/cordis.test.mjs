@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync,rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join,resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import * as plugin from '../src/index.mjs';
+import { Store,options } from '../src/core.mjs';
+test('real Cordis loads Standard Schema plugin and removes listeners on dispose',{skip:!process.env.DSH_AUDIT_CORDIS},async t=>{
+  const {Context}=await import(pathToFileURL(resolve(process.env.DSH_AUDIT_CORDIS)).href);
+  const dir=mkdtempSync(join(tmpdir(),'dsh-cordis-test-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const ctx=new Context(),registry=new Map();
+  ctx.provide('tools',{register(def){registry.set(def.name,def);}});ctx.provide('sessions',{});
+  const config={cacheDir:join(dir,'cache'),workspaceRoot:dir,memberId:'test',clientId:'test'};
+  const fiber=ctx.plugin(plugin,config);await fiber.await();assert.equal(registry.size,3);
+  const exec={agent:{session:{id:'session-test'}},name:'shell',callId:'c1'};
+  await registry.get('audit_task_start').execute({task_id:'TEST',title:'Runtime'},exec);
+  ctx.emit('tools/result',exec,{isError:false,content:[]});const store=new Store(options(config));
+  const {readdirSync}=await import('node:fs');assert.equal(readdirSync(store.pending).length,2);
+  await fiber.dispose();ctx.emit('tools/result',exec,{isError:false,content:[]});assert.equal(readdirSync(store.pending).length,2);
+});

@@ -1,0 +1,121 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
+import { resolve, join, relative, isAbsolute } from 'node:path';
+import { mkdirSync, writeFileSync, renameSync, readFileSync, readdirSync, unlinkSync, lstatSync, realpathSync, openSync, closeSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+export const sha = x => createHash('sha256').update(x).digest('hex');
+export const STAGES = ['analysis','development','build','deploy','validation','review','blocked','done'];
+export const TYPES = ['task.started','task.progress','candidate.snapshot','tool.completed','agent.status','request.completed','request.failed','check.completed','review.recorded'];
+const text = (v, max=200) => typeof v === 'string' && v.length <= max && !/[\x00-\x08]/.test(v);
+export function validateEvent(e) {
+  if (!e || e.schema_version!==1 || !TYPES.includes(e.type) || !text(e.event_id,128) || !e.event_id ||
+      !text(e.client_id,128) || !text(e.member_id,128) || !text(e.task_id,128) || !e.task_id ||
+      !text(e.run_id,128) || !e.run_id || !Number.isFinite(Date.parse(e.time)) ||
+      !['observed','tool','self_report','human'].includes(e.evidence) ||
+      !Number.isFinite(e.local_sequence) || e.local_sequence<=0 ||
+      !e.data || typeof e.data!=='object' || Array.isArray(e.data)) throw Error('Invalid event');
+  return e;
+}
+export function options(raw={}) {
+  const c = {
+    cacheDir: resolve(raw.cacheDir || process.env.DSH_AUDIT_CACHE || join(homedir(),'.dsh-team-audit')),
+    endpoint: raw.endpoint ?? process.env.DSH_AUDIT_ENDPOINT ?? '',
+    token: process.env.DSH_AUDIT_TOKEN || '',
+    memberId: raw.memberId || process.env.DSH_AUDIT_MEMBER || 'unassigned',
+    clientId: raw.clientId || process.env.DSH_AUDIT_CLIENT || '',
+    workspaceRoot: realpathSync(resolve(raw.workspaceRoot || process.env.DSH_AUDIT_WORKSPACE || process.cwd())),
+    rulesFiles: raw.rulesFiles || ['AGENTS.md'],
+    skillsFiles: raw.skillsFiles || [],
+    flushIntervalMs: raw.flushIntervalMs ?? 10000,
+  };
+  if (!Array.isArray(c.rulesFiles)||!Array.isArray(c.skillsFiles)||!Number.isInteger(c.flushIntervalMs)||c.flushIntervalMs<1000) throw Error('Invalid configuration');
+  if (c.endpoint) { const u=new URL(c.endpoint); if(!['http:','https:'].includes(u.protocol)||u.username||u.password) throw Error('Invalid endpoint'); }
+  for(const id of [c.memberId,c.clientId]) if(!text(id,128)) throw Error('Invalid member/client id');
+  mkdirSync(c.cacheDir,{recursive:true,mode:0o700});
+  if (!c.clientId) { const p=join(c.cacheDir,'client-id'); try { c.clientId=readFileSync(p,'utf8').trim(); } catch { try {writeFileSync(p,randomUUID(),{flag:'wx',mode:0o600});}catch{} c.clientId=readFileSync(p,'utf8').trim(); } }
+  return c;
+}
+export function atomicJSON(path,value) {
+  const tmp=path+'.'+randomUUID()+'.tmp'; writeFileSync(tmp,JSON.stringify(value),{mode:0o600}); renameSync(tmp,path);
+}
+export class Store {
+  constructor(config) { this.config=config; this.pending=join(config.cacheDir,'pending'); this.bindings=join(config.cacheDir,'bindings'); mkdirSync(this.pending,{recursive:true});mkdirSync(this.bindings,{recursive:true}); }
+  bindingPath(session) { if(!session)throw Error('Missing DSH session');return join(this.bindings,sha(String(session))+'.json'); }
+  get(session) { try{return JSON.parse(readFileSync(this.bindingPath(session),'utf8'));}catch{return null;} }
+  bind(session,data) {
+    if(!text(data.task_id,128)||!data.task_id||!text(data.title,200)||!data.title)throw Error('task_id/title required');
+    for(const k of ['evaluation_id','case_id','variant','rules_version','skills_version','baseline_commit','environment_id','model_version','dataset_split']) if(data[k]!==undefined&&!text(data[k],200))throw Error('Invalid '+k);
+    const old=this.get(session);
+    if(old?.task_id===data.task_id) return old;
+    const b={task_id:data.task_id,title:data.title,run_id:randomUUID(),session_id:String(session),
+      evaluation_id:data.evaluation_id||'',case_id:data.case_id||'',variant:data.variant||'',
+      rules_version:data.rules_version||'',skills_version:data.skills_version||'',
+      baseline_commit:data.baseline_commit||'',environment_id:data.environment_id||'',model_version:data.model_version||'',dataset_split:data.dataset_split||''};
+    atomicJSON(this.bindingPath(session),b); this.emit(b,'task.started',{...b,stage:'analysis'},'self_report');return b;
+  }
+  emit(b,type,data,evidence='observed',eventId=randomUUID()) {
+    // Shared monotone counter keeps CLI and plugin events ordered even when
+    // offline batches arrive in filename order or after a restart.
+    const lock=join(this.config.cacheDir,'sequence.lock');let fd;
+    for(let attempt=0;attempt<100;attempt++) {
+      try{fd=openSync(lock,'wx',0o600);break;}catch(err){if(err.code!=='EEXIST')throw err;
+        try{if(Date.now()-statSync(lock).mtimeMs>30000)unlinkSync(lock);}catch{}
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,10);
+      }
+    }
+    if(fd===undefined)throw Error('Local queue busy; event not recorded');
+    try {
+    const counter=join(this.config.cacheDir,'sequence.json');let seq=0;try{seq=JSON.parse(readFileSync(counter,'utf8'));}catch{}
+    const local_sequence=Number.isSafeInteger(seq)?seq+1:1;atomicJSON(counter,local_sequence);
+    const e=validateEvent({schema_version:1,event_id:eventId,client_id:this.config.clientId,member_id:this.config.memberId,
+      task_id:b.task_id,run_id:b.run_id,time:new Date().toISOString(),local_sequence,type,evidence,data});
+    atomicJSON(join(this.pending,sha(eventId)+'.json'),e);return e;
+    } finally {closeSync(fd);unlinkSync(lock);}
+  }
+  async flush() {
+    if(this.flushing || !this.config.endpoint)return {sent:0};this.flushing=true;
+    try {
+      const names=readdirSync(this.pending).filter(n=>n.endsWith('.json')).sort().slice(0,100);
+      if(!names.length)return {sent:0};
+      const events=names.map(n=>JSON.parse(readFileSync(join(this.pending,n),'utf8')));
+      const r=await fetch(this.config.endpoint.replace(/\/$/,'')+'/api/events',{method:'POST',redirect:'error',
+        headers:{'Content-Type':'application/json',...(this.config.token?{Authorization:'Bearer '+this.config.token}:{})},body:JSON.stringify({events}),signal:AbortSignal.timeout(5000)});
+      if(!r.ok)throw Error('Collector HTTP '+r.status);
+      const ack=await r.json();
+      if(!Array.isArray(ack.accepted_ids))throw Error('Invalid acknowledgement; queue retained');
+      const sent=new Set(events.map(e=>e.event_id));
+      const ids=new Set(ack.accepted_ids.filter(id=>sent.has(id)));
+      for(let i=0;i<events.length;i++)if(ids.has(events[i].event_id)){
+        try{unlinkSync(join(this.pending,names[i]));}catch(err){if(err.code!=='ENOENT')throw err;}
+      }
+      return {sent:ids.size};
+    } finally {this.flushing=false;}
+  }
+}
+function git(root,args) {return execFileSync('git',['-C',root,...args],{maxBuffer:20*1024*1024});}
+export function safeFile(root,p) {
+  const full=realpathSync(resolve(root,p)), rel=relative(realpathSync(root),full);
+  if(rel==='..'||rel.startsWith('..'+(process.platform==='win32'?'\\':'/'))||isAbsolute(rel))throw Error('Path outside workspace');
+  return full;
+}
+export function snapshot(root) {
+  try {
+    const top=git(root,['rev-parse','--show-toplevel']).toString().trim();
+    if(realpathSync(top)!==realpathSync(root)) throw Error('workspaceRoot must be repository root');
+    const commit=git(root,['rev-parse','HEAD']).toString().trim();
+    const paths=[...new Set(git(root,['ls-files','-z','--cached','--others','--exclude-standard']).toString().split('\0').filter(Boolean))].sort();
+    const h=createHash('sha256');h.update(commit);let total=0;
+    for(const p of paths) {
+      let content;
+      try { const full=resolve(root,p),s=lstatSync(full); if(!s.isFile()||s.isSymbolicLink()) throw Error('Unsupported file type');
+        safeFile(root,p); total+=s.size;if(total>100*1024*1024)throw Error('Snapshot exceeds 100 MiB');
+        content=readFileSync(full);h.update(p+'\0'+(s.mode&0o111)+'\0');h.update(sha(content));
+      } catch(err) {if(err.code==='ENOENT')h.update(p+'\0deleted\0');else throw err;}
+    }
+    return {commit_sha:commit,candidate_id:h.digest('hex'),complete:true};
+  }catch(err){return {commit_sha:null,candidate_id:null,complete:false,reason:String(err.message).slice(0,180)};}
+}
+export function fileVersions(root,files) {
+  return files.map(p=>{try{const full=safeFile(root,p);if(lstatSync(full).size>2*1024*1024)throw Error('Too large');return {path:p,sha256:sha(readFileSync(full)),source:'configured_file_snapshot'};}catch{return {path:p,sha256:null,source:'unavailable'};}});
+}
