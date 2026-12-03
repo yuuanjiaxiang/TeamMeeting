@@ -33,7 +33,8 @@ Use these references conditionally:
 - Never change SSO to integrate the DSH collector. Bind write-only token hashes to active users and exact home teams; deny guest access and client-submitted human reviews.
 - Preserve immutable event IDs, atomic batches and sequence-based projections. Changed candidates, checks, policies or capability snapshots invalidate approval. Reject aggregate-only reports at the acceptance gate.
 - Do not claim client reports are cryptographically independent evidence or compare capability improvements across mismatched baselines/model/environment/test sets.
-- Run `scripts/ai_audit_smoke_test.py` and plugin Node tests from the plugin directory. Report skipped Cordis/remote integration tests honestly.
+- Preserve versioned team exit templates and automatic evidence exits; keep manual review optional. Keep trends bounded/scoped and unknown evidence separate from failure; block A/B claims on mismatched controls or mixed versions. Keep one-file onboarding scoped to an explicitly chosen workspace; never expose connection tokens or silently discard pending events.
+- Run `scripts/ai_audit_v3_test.py`, `scripts/ai_audit_smoke_test.py` and plugin Node tests from the plugin directory. Report skipped Cordis/remote integration tests honestly.
 
 ### Product and UI
 

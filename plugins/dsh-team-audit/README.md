@@ -1,5 +1,13 @@
 # DSH 团队 AI 双 Loop 采集插件（内网试点版）
 
+## v0.3 快速接入
+
+TeamMeeting“AI工程 → 接入插件”下载接入JSON，安装本插件后双击 `import-connection.cmd`，选择文件和允许采集的工程目录，重启DSH。需要可用的Node.js 24+，无需逐项填写环境变量。导入文件含个人凭证，不要共享或提交Git。
+
+普通会话会在配置的工程内自动绑定；`audit_status` 查看连接和积压。文档任务请选择“文档修改”，不再要求编译或部署。出口模板由团队配置一次，验证齐备后自动通过，不需要逐任务人工审核。真实命令验证仍使用下文的audit-run包装器及结构化报告，不会从聊天回复推断通过。
+
+当前功能、趋势口径、A/B控制条件和故障排查以 [AI_AUDIT.md](../../docs/AI_AUDIT.md) 为准。下面保留独立采集器和旧版手动接入的兼容说明，不代表仍必须使用环境变量或逐条人工评审。
+
 ## Team Loop 集成版
 
 本目录由用户提供的 v0.1.0 源码扩展。集成部署请优先阅读工程的 [AI_AUDIT.md](../../docs/AI_AUDIT.md)，使用 Team Loop 的个人凭证及 `/api/ai-audit` endpoint，不需要启动下面的独立共享令牌服务。增强版支持逐用例 `cases` 报告和固定评测条件声明；不随仓库附带旧版 tgz，安装时使用本目录或重新打包。
@@ -13,7 +21,7 @@
 ## 1. 版本与验证范围
 
 - Node.js **24+**（服务端使用内置 `node:sqlite`）；Git 用于代码快照。
-- 对照官方 `dsh-v0.2.2-rc.5`（提交 `9c2670d3bce5275e0d1610272958121af87787bb`）及 master 提交 `841f76d3c51966375ebed9b25512ebce4ac02079` 的接口实现。manifest 只声明这两个接口基线对应的版本区间。
+- 对照官方 `dsh-v0.2.2-rc.5`（提交 `9c2670d3bce5275e0d1610272958121af87787bb`）及 master 提交 `841f76d3c51966375ebed9b25512ebce4ac02079` 的接口实现。v0.2.1 另对照官方 `dsh-v0.2.2-alpha.2`（提交 `f3803c96974ad4a94195fb97e5c637e9c2a3afe3`），精确增加 `0.2.2-alpha.2`，不包含其他未经验证的 alpha 版本。
 - 包内测试覆盖事件、持久化、重传、乱序、验收和真实子进程。可选 Cordis 运行时测试检验加载／卸载。
 - **未在你们的 DSH 二开版本、真实内网、Windows 机器或整机环境完成联调**。Windows 已按跨平台 Node 写法实现，仍应先在测试 profile 验收。
 - 不要为消除安装报错随意放宽 `engines.dsh`；先按 `docs/ACCEPTANCE.md` 验证当前版本事件，再改版本范围。
@@ -45,6 +53,8 @@ Linux：使用 `export DSH_AUDIT_TOKEN='自己的随机令牌'` 后 `node server
 
 ## 3. 安装标准 DSH 插件
 
+DSH `0.2.2-alpha.2` 请安装 **v0.3.0**；旧 v0.2.0 包不会支持该版本。若提示缺失 `dsh-builtin-browser`，先按 [安装兼容性与恢复](docs/INSTALLATION.md) 处理客户端 profile，再安装本插件。
+
 先在**启动 DSH 的同一终端**设置：
 
 ```powershell
@@ -67,7 +77,7 @@ dsh --profile web --dump-config
 
 ```powershell
 npm pack
-dsh plugin --profile web add ./dsh-team-audit-0.2.0.tgz
+dsh plugin --profile web add ./dsh-team-audit-0.3.0.tgz
 ```
 
 其中 `web` 应替换成你们实际使用的 profile。重启相同 profile 的 DSH；标准 Web 启动方式是 `dsh web --profile web`，你们桌面版使用原启动入口，但必须继承上面的环境变量。
@@ -79,6 +89,14 @@ dsh web --profile web --patch C:/tools/my-audit.patch.yml
 ```
 
 这里只写相对仓库根目录的**具体文件路径**，不是目录或通配符。插件仅记录文件哈希，不上传内容。`configured_file_snapshot` 不表示实际加载或调用。
+
+### 自签名 HTTPS 接入（v0.2.2）
+
+上报地址直接配置为 `https://rs.sicarrier.com/api/ai-audit`，避免 HTTP 301。按当前内网试点需求，在 Windows 用户环境变量中设置 `DSH_AUDIT_TLS_REJECT_UNAUTHORIZED=0`，完全退出并重新启动 DSH。该开关只关闭采集器 HTTPS 请求的证书校验，不改变其他插件或整个 Node 进程的 TLS 设置。删除变量或改为 `1` 恢复校验；原缓存保留并在收到服务端确认后删除。
+
+也可在插件配置中设置 `tlsRejectUnauthorized: false`（布尔值，不加引号），显式配置优先于环境变量。Token 仍只从 `DSH_AUDIT_TOKEN` 读取。配置示例见 `examples/teammeeting.patch.yml`，应用 patch 时保留自己的其他 config 字段。
+
+上传失败现在记录脱敏错误码并保留 pending，同一错误连续发生时只提示一次；成功上传后记录发送数量。此开关不绕过凭证和成员校验，也不跟随重定向。
 
 ## 4. 在 DSH 中关联真实任务
 

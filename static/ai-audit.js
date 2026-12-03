@@ -1,153 +1,142 @@
-const statuses = { pending: '待补证据', ready: '待人工评审', accepted: '已验收', rejected: '需返修', stale: '验收已失效' };
+const statuses = { pending: '证据待补齐', ready: '出口通过', accepted: '人工已验收', rejected: '人工退回', stale: '历史评审已失效' };
 const stages = { analysis: '分析', development: '开发', build: '编译', deploy: '部署', validation: '验证', review: '评审', blocked: '阻塞', done: '完成（自述）' };
-const kinds = { build: '编译', deploy: '部署', test: '测试' };
-const evidence = { observed: '客户端观测', tool: '工具报告', self_report: 'AI 自述' };
+const kinds = { build: '编译', deploy: '部署', test: '验证' };
+const types = { software: '软件开发', document: '文档修改', diagnosis: '问题定位' };
 
 export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }) {
   const root = document.getElementById('ai-audit');
-  let page = 1, keyword = '', status = '', tab = 'runs', scope = '', current = null, generation = 0, rows = [];
+  let tab = 'overview', page = 1, keyword = '', status = '', days = 7, taskType = '', scope = '', current = null, generation = 0;
+  let proposals = [], templates = [], connectionExport = null;
   const context = () => `${state.user?.id}|${state.organization?.selected?.id}`;
-  const badge = (s) => `<span class="audit-badge ${esc(s)}">${esc(statuses[s] || s)}</span>`;
   const send = (path, method, data) => api(`/api/ai-audit/${path}`, { method, body: JSON.stringify(data) });
+  const badge = r => `<span class="audit-badge ${r.exit_status === 'passed' ? 'accepted' : 'pending'}">${r.exit_status === 'passed' ? '出口通过' : '证据待补齐'}</span>`;
+  const rate = n => n == null ? '—' : `${n}%`;
+  const duration = n => n == null ? '—' : `${(n / 60000).toFixed(1)} 分钟`;
   const field = (label, name, value = '', area = false) => `<label>${label}${area ? `<textarea name="${name}" required maxlength="2000">${esc(value)}</textarea>` : `<input name="${name}" required maxlength="200" value="${esc(value)}">`}</label>`;
-
   function dialog(title, content) {
-    root.querySelector('dialog')?.remove();
-    const el = document.createElement('dialog');
-    el.className = 'audit-dialog';
-    el.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="secondary" data-audit="close" aria-label="关闭" title="关闭">×</button></header><div class="audit-dialog-body">${content}</div>`;
-    root.append(el);
-    el.addEventListener('close', () => { el.remove(); });
-    el.showModal();
-    return el;
+    root.querySelector('dialog')?.remove(); connectionExport = null;
+    const el = document.createElement('dialog'); el.className = 'audit-dialog';
+    el.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="secondary" data-audit="close" aria-label="关闭">×</button></header><div class="audit-dialog-body">${content}</div>`;
+    root.append(el); el.addEventListener('close', () => { connectionExport = null; el.remove(); }); el.showModal();
   }
-
-  async function load() {
-    const nextScope = context();
-    if (scope !== nextScope) { page = 1; keyword = ''; status = ''; tab = 'runs'; current = null; }
-    scope = nextScope;
-    const ticket = ++generation;
-    root.querySelector('dialog')?.close();
-    const data = await api(`/api/ai-audit/runs?page=${page}&q=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}`);
-    if (ticket !== generation || nextScope !== context()) return;
-    rows = data.runs;
-    root.innerHTML = `<div class="audit-toolbar"><div class="audit-tabs" role="tablist"><button data-audit="runs" class="${tab === 'runs' ? 'active' : ''}" role="tab" aria-selected="${tab === 'runs'}">任务与迭代</button><button data-audit="evaluations" class="${tab === 'evaluations' ? 'active' : ''}" role="tab" aria-selected="${tab === 'evaluations'}">规则 / Skills 对照</button></div><div><button data-audit="clients" class="secondary">采集接入</button><button data-audit="refresh" class="secondary" title="刷新" aria-label="刷新">↻</button></div></div>
-      <div class="audit-metrics">${Object.entries(statuses).map(([key, label]) => `<button data-status="${key}" class="audit-metric"><small>${label}</small><strong>${data.counts[key] || 0}</strong></button>`).join('')}</div>
-      <form class="audit-search" data-form="search"><input name="q" aria-label="搜索任务或成员" placeholder="任务、编号或成员" value="${esc(keyword)}"><select name="status" aria-label="验收状态"><option value="">全部状态</option>${Object.entries(statuses).map(([k, v]) => `<option value="${k}" ${status === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button type="submit" class="secondary">查询</button></form>
-      ${tab === 'evaluations' ? '<button data-audit="compare" class="secondary">选择两次执行对照</button>' : ''}
-      <div class="audit-table-wrap"><table><thead><tr>${(tab === 'runs' ? ['任务 / 成员', '开发阶段', '候选版本', '当前证据', '验收状态', '阻塞 / 下一步'] : ['评测 / 问题', '对照版本', '规则 / Skills', '测试集', '验收状态', '成员']).map(v => `<th>${v}</th>`).join('')}</tr></thead><tbody>${data.runs.map(r => row(r)).join('') || '<tr><td colspan="6" class="audit-empty">暂无任务记录</td></tr>'}</tbody></table></div>
+  function download(name, text, type = 'text/plain') {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+  function toolbar() {
+    return `<div class="audit-toolbar"><div class="audit-tabs" role="tablist">${Object.entries({ overview: '趋势与改进', runs: '任务执行', ab: 'A/B 对照', health: '采集状态' }).map(([key, name]) => `<button data-tab="${key}" class="${tab === key ? 'active' : ''}" role="tab" aria-selected="${tab === key}">${name}</button>`).join('')}</div><div>${state.user?.role === 'admin' ? '<button data-audit="templates" class="secondary">出口模板</button>' : ''}<button data-audit="clients">接入插件</button><button data-audit="refresh" class="secondary">刷新</button></div></div>`;
+  }
+  function overview(data) {
+    const c = data.current, p = data.previous;
+    const direction = { insufficient: '样本不足，暂不判方向', up: '观察到上升', down: '观察到下降', flat: '观察到持平' }[data.direction];
+    const cards = [['出口通过率', rate(c.pass_rate), `上期 ${rate(p.pass_rate)} · 本期有效验证 ${c.evaluated}`], ['首次通过率', rate(c.first_pass_rate), `本期 ${c.runs} 次执行 · ${c.unverified} 次尚无有效验证`], ['达出口历时中位数', duration(c.median_exit_ms), '通过任务的客户端历时，包含等待'], ['返修次数中位数', c.median_retries ?? '—', '重复验证次数，不等于修改次数']];
+    proposals = data.improvements;
+    return `<form data-form="filters" class="audit-search"><select name="days" aria-label="时间范围"><option value="7" ${days === 7 ? 'selected' : ''}>近7天 / 前7天</option><option value="30" ${days === 30 ? 'selected' : ''}>近30天 / 前30天</option></select><select name="task_type" aria-label="任务类型"><option value="">全部任务类型</option>${Object.entries(types).map(([k, v]) => `<option value="${k}" ${taskType === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="secondary">查看</button></form>
+      <div class="audit-metrics">${cards.map(([label, value, note]) => `<div class="audit-metric"><small>${label}</small><strong>${value}</strong><small>${note}</small></div>`).join('')}</div>
+      <section class="audit-trend"><div class="audit-toolbar"><h3>出口趋势</h3><span class="audit-direction ${data.direction}">${direction}${data.delta_pp == null ? '' : ` · ${data.delta_pp > 0 ? '+' : ''}${data.delta_pp} 个百分点`}</span></div><div class="audit-bars" role="img" aria-label="每日出口通过率与有效验证次数">${data.series.map(d => `<div class="audit-day" title="${d.day}：${d.evaluated} 次有效验证，${d.unverified} 次证据不足"><span>${rate(d.pass_rate)}</span><div class="audit-bar-track"><i style="height:${d.pass_rate ?? 0}%"></i></div><small>${d.day.slice(5)}</small><small>n=${d.evaluated}</small></div>`).join('')}</div><p class="audit-note">${esc(data.notice)}</p><p class="audit-note">任务类型、模型、环境或出口规则改变都可能影响趋势。请使用 A/B 固定条件对照验证改进效果。${data.truncated ? '当前仅分析最近2000次执行，结果已截断。' : ''}</p></section>
+      <section><div class="audit-toolbar"><h3>优先改进点</h3><small>依据当前证据按规则提取，候选尚未发布</small></div><div class="audit-improvements">${proposals.map((v, i) => `<article><strong>${esc(v.title)}</strong><span>${v.count} 次执行</span><p>${esc(v.suggestion)}</p><div>${v.run_ids.map(id => `<button class="secondary" data-run="${id}">#${id}</button>`).join('')}<button data-draft="${i}" class="secondary">导出 Skills 改进候选</button><button data-use-ab="${i}" class="secondary">组织 A/B 验证</button></div></article>`).join('') || '<p class="audit-empty">暂无可提取的改进点。接入后将自动汇总缺失证据与失败环节。</p>'}</div></section>`;
+  }
+  function runTable(data) {
+    return `<form class="audit-search" data-form="search"><input name="q" placeholder="任务、编号或成员" aria-label="搜索任务" value="${esc(keyword)}"><select name="status" aria-label="状态"><option value="">全部状态</option>${Object.entries(statuses).map(([k, v]) => `<option value="${k}" ${status === k ? 'selected' : ''}>${v}</option>`).join('')}</select><button class="secondary">查询</button></form><p class="audit-note">出口证据齐备后自动标记通过；日常执行不需要逐条人工审核。</p>
+      <div class="audit-table-wrap"><table><thead><tr>${['任务 / 成员', '任务类型 / 阶段', '当前候选', '实际验证', '出口结果', '阻塞 / 下一步'].map(v => `<th>${v}</th>`).join('')}</tr></thead><tbody>${data.runs.map(r => `<tr><td><button class="audit-open" data-run="${r.id}">${esc(r.title)}</button><small>#${r.id} · ${esc(r.task_id)} · ${esc(r.member_name)}</small></td><td>${esc(types[r.state.task_type || r.policy.task_type] || '软件开发')}<small>${esc(stages[r.stage] || r.stage)}</small></td><td><code>${esc(r.state.candidate_id?.slice(0, 10) || '未采集')}</code></td><td>${(r.policy.required_checks || ['build', 'deploy', 'test']).map(k => { const c = r.state.checks?.[k]; return `<span class="audit-proof">${kinds[k]} ${!c ? '未采集' : c.candidate_id !== r.state.candidate_id ? '旧版本' : c.exit_code === 0 ? '命令成功' : '失败'}</span>`; }).join('')}</td><td>${badge(r)}${r.review ? `<small>${esc(statuses[r.status])}</small>` : ''}</td><td>${esc(r.state.blocker || '无已上报阻塞')}<small>${esc(r.state.next_step || '')}</small></td></tr>`).join('') || '<tr><td colspan="6" class="audit-empty">暂无执行记录。点击“接入插件”导入配置后开始试用。</td></tr>'}</tbody></table></div>
       <footer class="audit-pagination"><span>共 ${data.total} 次执行 · 第 ${data.page} 页</span><div><button data-audit="prev" class="secondary" ${page <= 1 ? 'disabled' : ''}>上一页</button><button data-audit="next" class="secondary" ${page * 30 >= data.total ? 'disabled' : ''}>下一页</button></div></footer>`;
   }
-
-  function row(r) {
-    const s = r.state;
-    const open = `<button class="audit-open" data-run="${r.id}">${esc(r.title)}</button><small>#${r.id} · ${esc(r.task_id)} · ${esc(r.member_name)}</small>`;
-    const proof = Object.keys(kinds).map(k => { const c = s.checks?.[k]; return `<span class="audit-proof ${c && c.candidate_id === s.candidate_id && c.unchanged === true && c.exit_code === 0 ? 'observed' : ''}">${kinds[k]} ${!c ? '未采集' : c.candidate_id !== s.candidate_id ? '旧版本' : c.exit_code === 0 ? '已上报' : '失败'}</span>`; }).join('');
-    return tab === 'runs' ? `<tr><td>${open}</td><td>${esc(stages[r.stage] || r.stage)}</td><td><code title="${esc(s.candidate_id || '')}">${esc(s.candidate_id?.slice(0, 10) || '未采集')}</code></td><td>${proof}</td><td>${badge(r.status)}</td><td>${esc(s.blocker || '无已上报阻塞')}<small>${esc(s.next_step || '未填写下一步')}</small></td></tr>` : `<tr><td>${open}<small>${esc(s.evaluation_id || '未关联评测')} / ${esc(s.case_id || '未关联问题')}</small></td><td>${esc(s.variant || '未指定')}</td><td>${esc(s.rules_version || '未采集')}<small>${esc(s.skills_version || '未采集')}</small></td><td>${esc(s.checks?.test?.report?.suite_version || '未采集')}</td><td>${badge(r.status)}</td><td>${esc(r.member_name)}</td></tr>`;
+  function abForm() {
+    return `<h3>固定条件，验证流程 / Skills 是否改善</h3><p class="audit-note">在客户端以相同问题、代码基线、模型、环境、测试集及数据分组运行 A/B，填写相同 evaluation_id 和 case_id，variant 分别填 A/B。每组使用新会话重复运行，并声明规则 / Skills 版本。此处汇总已执行结果，不会远程启动命令。</p><form data-form="ab" class="audit-ab-form">${field('评测编号 evaluation_id', 'evaluation_id')}${field('旧方案 variant', 'left', 'A')}${field('新方案 variant', 'right', 'B')}<button>对照结果</button></form><div id="audit-ab-result"></div>`;
   }
-
+  function health(data) {
+    return `<h3>采集状态</h3><p class="audit-note">心跳约每分钟上报。离线时服务器不知道最新积压数，请在 DSH 调用 audit_status 查看本地状态。数量为客户端声明。</p><div class="audit-table-wrap"><table><thead><tr><th>客户端 / 成员</th><th>连接状态</th><th>最近心跳</th><th>待上传</th><th>版本 / 最近错误</th></tr></thead><tbody>${data.clients.map(c => { const online = c.last_seen && Date.now() - new Date(c.last_seen).getTime() < 180000; return `<tr><td>${esc(c.label)}<small>${esc(c.display_name)}</small></td><td>${c.revoked_at ? '已撤销' : new Date(c.expires_at) < new Date() ? '已过期' : online ? '近期在线' : '离线或未接入'}</td><td>${esc(c.last_seen || '尚未连接')}</td><td>${c.health.pending ?? '未知'}</td><td>${esc(c.health.version || '未采集')}<small>${esc(c.health.last_error || '无已上报错误')}</small></td></tr>`; }).join('') || '<tr><td colspan="5" class="audit-empty">尚无客户端</td></tr>'}</tbody></table></div>`;
+  }
+  async function load() {
+    const captured = context();
+    if (scope !== captured) { tab = 'overview'; page = 1; keyword = ''; status = ''; taskType = ''; current = null; }
+    scope = captured; const ticket = ++generation; root.querySelector('dialog')?.close();
+    const path = tab === 'overview' ? `insights?days=${days}&task_type=${encodeURIComponent(taskType)}` : tab === 'health' ? 'health' : tab === 'runs' ? `runs?page=${page}&q=${encodeURIComponent(keyword)}&status=${encodeURIComponent(status)}` : '';
+    const data = path ? await api('/api/ai-audit/' + path) : null;
+    if (ticket !== generation || captured !== context()) return;
+    root.innerHTML = toolbar() + (tab === 'overview' ? overview(data) : tab === 'runs' ? runTable(data) : tab === 'health' ? health(data) : abForm());
+  }
   async function detail(id, before = '') {
     const captured = context();
     const data = await api(`/api/ai-audit/runs/${id}${before ? `?before=${before}` : ''}`);
     if (captured !== context()) return;
-    current = data.run;
-    const r = current, s = r.state;
-    dialog(r.title, `<div class="audit-detail-meta">${badge(r.status)}<span>${esc(r.member_name)} · ${esc(r.task_id)}</span></div>
-      <ol class="audit-loop">${['analysis', 'development', 'build', 'deploy', 'validation', 'review'].map(k => `<li class="${r.stage === k ? 'current' : ''}">${stages[k]}</li>`).join('')}</ol>
-      <h3>候选版本与出口</h3><code class="audit-hash">${esc(s.candidate_id || '未采集完整快照')}</code>
-      <ul class="audit-gaps">${r.gate_reasons.map(v => `<li>${esc(v)}</li>`).join('') || '<li>工具证据已齐备，仍需人工核对独立验收来源与运行环境。</li>'}</ul>
-      <dl><dt>修改范围</dt><dd>${esc(r.policy.scope || '待管理员确认')}</dd><dt>基线 / 目标断言</dt><dd>${esc(r.policy.baseline || '待管理员确认')}</dd><dt>必跑用例</dt><dd>${esc(r.policy.case_ids?.join('、') || '未配置')}</dd><dt>测试集版本</dt><dd>${esc(r.policy.suite_version || '未配置')}</dd></dl>
-      ${r.review ? `<section class="audit-review"><h3>最近人工评审</h3><p>${esc(r.review.reviewer)} · ${esc(r.review.time)} · ${esc(statuses[r.review.outcome])}</p><p>${esc(r.review.note)}</p></section>` : ''}
-      ${state.user?.role === 'admin' ? '<div class="audit-actions"><button data-audit="policy" class="secondary">确认出口规则</button><button data-audit="review">人工评审</button></div>' : ''}
-      <h3>执行证据</h3>${Object.entries(s.checks || {}).map(([k, c]) => `<details><summary>${kinds[k]} · ${esc(c.result || '未确定')} · ${c.candidate_id === s.candidate_id ? '当前候选' : '旧候选'}</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`).join('') || '<p>暂无工具报告</p>'}
-      <h3>事件时间线</h3><div class="audit-events">${data.events.map(e => `<article><div><strong>${esc(e.type)}</strong><span>${esc(evidence[e.evidence])}</span></div><small>${esc(e.time)} · #${e.local_sequence}</small><details><summary>事件摘要</summary><pre>${esc(JSON.stringify(e.data, null, 2))}</pre></details></article>`).join('')}</div>${data.next_before ? `<button class="secondary" data-before="${data.next_before}" data-run-page="${r.id}">更早的事件</button>` : ''}`);
+    current = data.run; const r = current, s = r.state;
+    dialog(r.title, `${badge(r)}<p>${esc(r.member_name)} · ${esc(r.task_id)}</p><h3>出口证据</h3><code class="audit-hash">${esc(s.candidate_id || '未采集完整快照')}</code><ul class="audit-gaps">${r.gate_reasons.map(v => `<li>${esc(v)}</li>`).join('') || '<li>当前候选已满足出口规则，自动标记通过。客户端证据仍需结合实际业务判断。</li>'}</ul><p>模板版本 ${r.policy.template_version ?? '独立配置'} · 测试集 ${esc(r.policy.suite_version || '未配置')} · 必跑用例 ${esc(r.policy.case_ids?.join('、') || '未配置')}</p>
+      ${state.user?.role === 'admin' ? '<details><summary>特殊任务人工复核（可选）</summary><p>不影响自动出口统计；只在确有业务需要时使用。</p><button data-audit="policy" class="secondary">单独设置本次出口</button><button data-audit="review" class="secondary">人工复核</button></details>' : ''}
+      ${r.review ? `<p>历史人工意见：${esc(statuses[r.status] || r.status)} · ${esc(r.review.note)}</p>` : ''}
+      <h3>实际验证报告</h3>${Object.entries(s.checks || {}).map(([k, c]) => `<details><summary>${kinds[k]} · ${esc(c.result || '未确定')}</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`).join('') || '<p>暂无验证报告</p>'}
+      <h3>事件时间线</h3><div class="audit-events">${data.events.map(e => `<article><strong>${esc(e.type)}</strong><small>${esc(e.time)} · #${e.local_sequence} · ${esc(e.evidence)}</small><details><summary>事件摘要</summary><pre>${esc(JSON.stringify(e.data, null, 2))}</pre></details></article>`).join('')}</div>${data.next_before ? `<button data-before="${data.next_before}" data-run-page="${r.id}" class="secondary">更早的事件</button>` : ''}`);
   }
-
   async function clients() {
-    const captured = context();
-    const data = await api('/api/ai-audit/clients');
-    if (captured !== context()) return;
-    dialog('采集接入', `<p>凭证仅用于本人所属团队的事件上报，90 天有效。每个客户端缓存目录使用独立凭证。</p>${canOperate('ai-audit', 'create') ? `<form data-form="client">${field('客户端名称', 'label')}<button>创建凭证</button></form>` : ''}<div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>有效期 ${esc(c.expires_at)} · 最近上报 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '<span>已撤销</span>' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
+    const captured = context(), data = await api('/api/ai-audit/clients'); if (captured !== context()) return;
+    dialog('接入插件 · 下载并导入一个配置文件', `<ol><li>安装仓库 plugins/dsh-team-audit 的 v0.3.0 插件。</li><li>下载下方接入文件，双击插件目录的 import-connection.cmd，选择文件和允许采集的工程目录。</li><li>重启 DSH，开始工作。普通会话自动绑定；可调用 audit_status 检查采集。</li></ol><p class="audit-note">接入文件含个人凭证，请勿共享或提交 Git。无需设置环境变量；Windows 导入器需要可用的 Node.js 24+。</p>${canOperate('ai-audit', 'create') ? `<form data-form="client">${field('客户端名称', 'label')}<label>默认任务类型<select name="task_type">${Object.entries(types).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">内网自签名证书：仅对采集上报跳过证书校验</label><button>生成接入文件</button></form>` : ''}<div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>有效期 ${esc(c.expires_at)} · 最近连接 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '已撤销' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
   }
-
-  async function action(e) {
-    const b = e.target.closest('button');
-    if (!b || b.disabled) return;
-    if (b.dataset.audit === 'close') { root.querySelector('dialog')?.close(); return; }
+  async function templateList() {
+    const captured = context(), data = await api('/api/ai-audit/templates'); if (captured !== context()) return;
+    templates = data.templates;
+    dialog('团队出口模板 · 配置一次，用于后续执行', `<p>历史执行保留原模板，防止改变趋势统计口径。验证必须提供逐用例报告；无需逐任务审核。</p>${templates.map(p => `<article><h3>${types[p.task_type]} · v${p.template_version}</h3><p>${esc(p.suite_version || '尚未配置测试集')} · ${esc(p.case_ids.join('、') || '尚未配置必跑用例')}</p><button class="secondary" data-template="${p.task_type}">配置</button></article>`).join('')}`);
+  }
+  function templateForm(kind) {
+    const p = templates.find(v => v.task_type === kind);
+    dialog('配置 ' + types[kind] + ' 出口', `<form data-form="template"><input type="hidden" name="task_type" value="${kind}"><input type="hidden" name="version" value="${p.template_version}">${field('测试集版本', 'suite_version', p.suite_version)}${field('必跑用例编号，每行一个', 'case_ids', p.case_ids.join('\n'), true)}${Object.entries(kinds).map(([k, v]) => `<label class="audit-check"><input type="checkbox" name="check_${k}" ${p.required_checks.includes(k) ? 'checked' : ''} ${k === 'test' ? 'disabled checked' : ''}>必须完成${v}</label>`).join('')}<button>保存新版本</button></form>`);
+  }
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    if (b.dataset.audit === 'close') return root.querySelector('dialog')?.close();
     b.disabled = true;
     try {
       if (b.dataset.run) return await detail(b.dataset.run);
       if (b.dataset.before) return await detail(b.dataset.runPage, b.dataset.before);
-      if (b.dataset.status) { status = b.dataset.status; page = 1; return await load(); }
-      if (b.dataset.revoke) {
-        dialog('撤销采集凭证', `<p>此客户端将停止上报；已收集证据仍会保留。</p><button data-confirm-revoke="${b.dataset.revoke}">确认撤销</button>`);
-        return;
-      }
+      if (b.dataset.tab) { tab = b.dataset.tab; return await load(); }
+      if (b.dataset.draft !== undefined) return download('skills-improvement-candidate.md', proposals[Number(b.dataset.draft)].draft);
+      if (b.dataset.useAb !== undefined) { const draft = proposals[Number(b.dataset.useAb)].draft; dialog('组织 A/B 验证', `<pre>${esc(draft)}</pre><p>按候选步骤分别使用旧版 A 和新版 B，固定条件、每组新建会话重复执行。结果在 A/B 对照页汇总，不会自动发布候选。</p>`); return; }
+      if (b.dataset.template) return templateForm(b.dataset.template);
+      if (b.dataset.revoke) { dialog('撤销接入', `<p>停止该客户端上报，保留历史数据。</p><button data-confirm-revoke="${b.dataset.revoke}">确认撤销</button>`); return; }
       if (b.dataset.confirmRevoke) { await api(`/api/ai-audit/clients/${b.dataset.confirmRevoke}`, { method: 'DELETE' }); return await clients(); }
       const a = b.dataset.audit;
-      if (a === 'compare') {
-        dialog('规则 / Skills 执行对照', `<form data-form="compare">${['left', 'right'].map((key, i) => `<label>${i ? '新版执行编号' : '旧版执行编号'}<input name="${key}" type="number" min="1" required list="audit-run-ids"></label>`).join('')}<datalist id="audit-run-ids">${rows.map(r => `<option value="${r.id}">${esc(r.title)} · ${esc(r.state.variant || r.run_id)}</option>`).join('')}</datalist><button>对照</button></form>`);
-        return;
-      }
+      if (a === 'download-connection' && connectionExport) return download('teammeeting-connection.json', JSON.stringify(connectionExport, null, 2), 'application/json');
       if (a === 'clients') return await clients();
+      if (a === 'templates') return await templateList();
       if (a === 'policy') {
         const p = current.policy;
-        dialog('确认出口规则', `<form data-form="policy">${field('独立测试集版本', 'suite_version', p.suite_version)}${field('必跑用例编号（每行一个）', 'case_ids', p.case_ids?.join('\n'), true)}${field('允许修改范围 / 禁改项', 'scope', p.scope, true)}${field('基线复现证据 / 目标断言', 'baseline', p.baseline, true)}<button>确认规则并使旧评审失效</button></form>`);
-        return;
+        dialog('本次执行的特殊出口', `<form data-form="policy">${field('测试集版本', 'suite_version', p.suite_version)}${field('必跑用例编号，每行一个', 'case_ids', p.case_ids?.join('\n'), true)}${field('修改范围', 'scope', p.scope, true)}${field('基线及目标断言', 'baseline', p.baseline, true)}<button>保存并使旧评审失效</button></form>`); return;
       }
       if (a === 'review') {
-        dialog('人工评审', `<form data-form="review"><label>结论<select name="outcome"><option value="rejected">退回修改</option><option value="accepted" ${current.gate_reasons.length ? 'disabled' : ''}>验收通过</option></select></label><label class="audit-check"><input type="checkbox" name="scope_confirmed">已核对修改范围、独立验收来源及逐用例证据</label><label class="audit-check"><input type="checkbox" name="environment_confirmed">已核对实际部署版本与环境配置</label>${field('评审依据 / 退回原因', 'note', '', true)}<button>保存评审</button></form>`);
-        return;
+        dialog('人工复核（可选）', `<form data-form="review"><label>结论<select name="outcome"><option value="rejected">退回修改</option><option value="accepted" ${current.gate_reasons.length ? 'disabled' : ''}>验收通过</option></select></label><label class="audit-check"><input type="checkbox" name="scope_confirmed">已核对范围及独立证据</label><label class="audit-check"><input type="checkbox" name="environment_confirmed">已核对部署版本和环境</label>${field('复核依据', 'note', '', true)}<button>保存</button></form>`); return;
       }
-      if (a === 'prev') page--;
-      if (a === 'next') page++;
-      if (a === 'runs' || a === 'evaluations') tab = a;
-      if (['prev', 'next', 'runs', 'evaluations', 'refresh'].includes(a)) await load();
-    } catch (error) { if (error.name !== 'AbortError') toast(error.message); }
-    finally { b.disabled = false; }
-  }
-
-  root.addEventListener('click', action);
+      if (a === 'prev') page--; if (a === 'next') page++;
+      if (['prev', 'next', 'refresh'].includes(a)) await load();
+    } catch (error) { if (error.name !== 'AbortError') toast(error.message); } finally { b.disabled = false; }
+  });
   root.addEventListener('submit', async e => {
-    const form = e.target.closest('form[data-form]');
-    if (!form) return;
-    e.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    const button = form.querySelector('button');
-    button.disabled = true;
-    const captured = context();
+    const form = e.target.closest('form[data-form]'); if (!form) return; e.preventDefault();
+    const data = Object.fromEntries(new FormData(form)), b = form.querySelector('button'), captured = context(); b.disabled = true;
     try {
+      if (form.dataset.form === 'filters') { days = Number(data.days); taskType = data.task_type; return await load(); }
       if (form.dataset.form === 'search') { keyword = data.q; status = data.status; page = 1; return await load(); }
-      if (form.dataset.form === 'compare') {
-        const result = await api(`/api/ai-audit/compare?left=${encodeURIComponent(data.left)}&right=${encodeURIComponent(data.right)}`);
-        if (captured !== context()) return;
-        const labels = { variant: '对照版本', rules_version: '规则版本', skills_version: 'Skills 版本', evaluation_id: '评测集', case_id: '问题编号', baseline_commit: '代码基线', environment_id: '环境', model_version: '模型版本', dataset_split: '数据分组', suite_version: '测试集版本', case_ids: '必跑用例', same_run: '选择了同一次执行' };
-        dialog('执行对照结果', `<p>${esc(result.conclusion)}</p>${result.mismatches.length ? `<ul class="audit-gaps">${result.mismatches.map(k => `<li>${labels[k]}：缺失或不一致</li>`).join('')}</ul>` : ''}<table><thead><tr><th>维度</th><th>旧版</th><th>新版</th></tr></thead><tbody>${['variant','rules_version','skills_version', 'baseline_commit','environment_id','model_version','dataset_split'].map(k => `<tr><th>${esc(labels[k] || k)}</th><td>${esc(result.left.state[k] || '未采集')}</td><td>${esc(result.right.state[k] || '未采集')}</td></tr>`).join('')}<tr><th>人工验收</th><td>${badge(result.left.status)}</td><td>${badge(result.right.status)}</td></tr></tbody></table>`);
-        return;
-      }
       if (form.dataset.form === 'client') {
-        const c = await send('clients', 'POST', data);
-        if (captured !== context()) return;
-        dialog('凭证仅展示一次', `<p>请妥善保存，不要提交到 Git。插件安装与命令包装说明见工程 docs/AI_AUDIT.md。</p><pre>${esc(`$env:DSH_AUDIT_ENDPOINT = "${location.origin}${c.endpoint_path}"\n$env:DSH_AUDIT_TOKEN = "${c.token}"\n$env:DSH_AUDIT_MEMBER = "${c.member_id}"`)}</pre><p>有效期：${esc(c.expires_at)}</p>`);
-        return;
+        const c = await send('clients', 'POST', { label: data.label }); if (captured !== context()) return;
+        dialog('导入接入文件', '<p>文件含个人凭证，仅供本客户端使用。下载后双击插件目录 import-connection.cmd 导入，选择允许采集的工程，重启 DSH。</p><button data-audit="download-connection">下载接入文件</button>');
+        connectionExport = { schema_version: 1, endpoint: location.origin + c.endpoint_path, token: c.token, memberId: c.member_id, autoBind: true, taskType: data.task_type, tlsRejectUnauthorized: data.skip_tls !== 'on' }; return;
       }
-      const id = current.id;
-      const payload = { ...data, revision: current.revision, candidate_id: current.state.candidate_id };
-      if (form.dataset.form === 'policy') payload.case_ids = data.case_ids.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      if (form.dataset.form === 'template') {
+        await send('templates', 'POST', { task_type: data.task_type, version: Number(data.version), suite_version: data.suite_version, case_ids: data.case_ids.split(/\r?\n/).map(v => v.trim()).filter(Boolean), required_checks: ['test', ...['build', 'deploy'].filter(k => data['check_' + k] === 'on')] });
+        if (captured !== context()) return; toast('已保存；后续执行使用新模板'); return await templateList();
+      }
+      if (form.dataset.form === 'ab') {
+        const r = await api(`/api/ai-audit/ab?evaluation_id=${encodeURIComponent(data.evaluation_id)}&left=${encodeURIComponent(data.left)}&right=${encodeURIComponent(data.right)}`); if (captured !== context() || tab !== 'ab') return;
+        root.querySelector('#audit-ab-result').innerHTML = `<h3>${esc(r.conclusion)}</h3><div class="audit-table-wrap"><table><thead><tr><th>指标</th><th>A · ${esc(r.left_variant)}</th><th>B · ${esc(r.right_variant)}</th></tr></thead><tbody>${[['配对执行', 'runs'], ['有效验证', 'evaluated'], ['出口通过率', 'pass_rate'], ['首次通过率', 'first_pass_rate'], ['达出口历时中位数', 'median_exit_ms'], ['累计命令耗时中位数', 'median_validation_ms'], ['返修次数中位数', 'median_retries']].map(([label, k]) => `<tr><th>${label}</th>${['left', 'right'].map(side => `<td>${k.includes('rate') ? rate(r[side][k]) : k.endsWith('_ms') ? duration(r[side][k]) : r[side][k] ?? '—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div><h3>逐题对照</h3>${r.cases.map(c => `<p>${esc(c.case_id)} · ${c.pairs} 对 · A ${rate(c.left.pass_rate)} → B ${rate(c.right.pass_rate)} · ${[...c.run_ids.left, ...c.run_ids.right].map(id => `<button class="secondary" data-run="${id}">#${id}</button>`).join('')}</p>`).join('') || '<p>暂无同条件配对。</p>'}<details><summary>排除的执行（${r.excluded.length}）</summary>${r.excluded.map(v => `<p>#${v.id} · ${esc(v.reason)}</p>`).join('')}</details><p class="audit-note">${r.truncated ? '最近2000次执行之外的数据未纳入。' : ''}采用同条件等量配对，不自动运行或发布 Skills。混合版本、缺失条件不作提升结论。</p>`; return;
+      }
+      const id = current.id, payload = { ...data, revision: current.revision, candidate_id: current.state.candidate_id };
+      if (form.dataset.form === 'policy') payload.case_ids = data.case_ids.split(/\r?\n/).map(v => v.trim()).filter(Boolean);
       else { payload.scope_confirmed = data.scope_confirmed === 'on'; payload.environment_confirmed = data.environment_confirmed === 'on'; }
       await send(`runs/${id}/${form.dataset.form}`, form.dataset.form === 'policy' ? 'PATCH' : 'POST', payload);
-      if (captured !== context()) return;
-      await load(); await detail(id); toast('已保存');
-    } catch (error) { if (error.name !== 'AbortError') toast(error.message); }
-    finally { button.disabled = false; }
+      if (captured !== context()) return; await detail(id); toast('已保存');
+    } catch (error) { if (error.name !== 'AbortError') toast(error.message); } finally { b.disabled = false; }
   });
-  // Close top-layer dialogs immediately when navigation/auth changes hide this module.
   const observer = new MutationObserver(() => {
-    if (!root.classList.contains('active') || document.getElementById('appView').classList.contains('hidden')) {
-      root.querySelector('dialog')?.close(); current = null; generation++;
-    }
+    if (!root.classList.contains('active') || document.getElementById('appView').classList.contains('hidden')) { root.querySelector('dialog')?.close(); current = null; connectionExport = null; generation++; }
   });
-  observer.observe(root, { attributes: true, attributeFilter: ['class'] });
-  observer.observe(document.getElementById('appView'), { attributes: true, attributeFilter: ['class'] });
+  observer.observe(root, { attributes: true, attributeFilter: ['class'] }); observer.observe(document.getElementById('appView'), { attributes: true, attributeFilter: ['class'] });
   return { load };
 }

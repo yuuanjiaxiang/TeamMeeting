@@ -5,3 +5,8 @@ data/
 .env
 .venv/
 venv/
+
+# Local collector credentials, caches and build packages
+teammeeting-connection*.json
+.dsh-team-audit/
+plugins/dsh-team-audit/*.tgz

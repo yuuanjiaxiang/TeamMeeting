@@ -1,0 +1,12 @@
+# 仅供当前自签名内网试点。config 整块覆盖，请保留自己的工作目录及规则/Skills路径。
+# Token 通过 DSH_AUDIT_TOKEN 环境变量读取，禁止写入或提交到此文件。
+# 保持 DSH_AUDIT_CACHE 不变，以便补传已有 pending。
+- id: team-audit
+  config:
+    endpoint: https://rs.sicarrier.com/api/ai-audit
+    tlsRejectUnauthorized: false
+    # memberId / workspaceRoot 继续使用 DSH_AUDIT_MEMBER / DSH_AUDIT_WORKSPACE。
+    rulesFiles:
+      - AGENTS.md
+    skillsFiles: []
+    flushIntervalMs: 10000

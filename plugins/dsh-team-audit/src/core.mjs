@@ -3,6 +3,8 @@ import { homedir } from 'node:os';
 import { resolve, join, relative, isAbsolute } from 'node:path';
 import { mkdirSync, writeFileSync, renameSync, readFileSync, readdirSync, unlinkSync, lstatSync, realpathSync, openSync, closeSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { request as httpsRequest } from 'node:https';
+import { readConnection } from './connection.mjs';
 
 export const sha = x => createHash('sha256').update(x).digest('hex');
 export const STAGES = ['analysis','development','build','deploy','validation','review','blocked','done'];
@@ -18,18 +20,24 @@ export function validateEvent(e) {
   return e;
 }
 export function options(raw={}) {
+  const saved=readConnection(raw.connectionFile);
   const c = {
     cacheDir: resolve(raw.cacheDir || process.env.DSH_AUDIT_CACHE || join(homedir(),'.dsh-team-audit')),
-    endpoint: raw.endpoint ?? process.env.DSH_AUDIT_ENDPOINT ?? '',
-    token: process.env.DSH_AUDIT_TOKEN || '',
-    memberId: raw.memberId || process.env.DSH_AUDIT_MEMBER || 'unassigned',
+    endpoint: raw.endpoint ?? saved.endpoint ?? process.env.DSH_AUDIT_ENDPOINT ?? '',
+    token: saved.token || process.env.DSH_AUDIT_TOKEN || '',
+    tlsRejectUnauthorized: raw.tlsRejectUnauthorized ?? saved.tlsRejectUnauthorized ?? (process.env.DSH_AUDIT_TLS_REJECT_UNAUTHORIZED !== '0'),
+    memberId: raw.memberId || String(saved.memberId || process.env.DSH_AUDIT_MEMBER || 'unassigned'),
     clientId: raw.clientId || process.env.DSH_AUDIT_CLIENT || '',
-    workspaceRoot: realpathSync(resolve(raw.workspaceRoot || process.env.DSH_AUDIT_WORKSPACE || process.cwd())),
-    rulesFiles: raw.rulesFiles || ['AGENTS.md'],
-    skillsFiles: raw.skillsFiles || [],
+    workspaceRoot: realpathSync(resolve(raw.workspaceRoot || saved.workspaceRoot || process.env.DSH_AUDIT_WORKSPACE || process.cwd())),
+    rulesFiles: raw.rulesFiles || saved.rulesFiles || ['AGENTS.md'],
+    skillsFiles: raw.skillsFiles || saved.skillsFiles || [],
     flushIntervalMs: raw.flushIntervalMs ?? 10000,
+    autoBind: raw.autoBind ?? saved.autoBind ?? false,
+    taskType: raw.taskType ?? saved.taskType ?? 'software',
   };
   if (!Array.isArray(c.rulesFiles)||!Array.isArray(c.skillsFiles)||!Number.isInteger(c.flushIntervalMs)||c.flushIntervalMs<1000) throw Error('Invalid configuration');
+  if (typeof c.autoBind !== 'boolean'||!['software','document','diagnosis'].includes(c.taskType))throw Error('Invalid automatic collection settings');
+  if (typeof c.tlsRejectUnauthorized !== 'boolean') throw Error('tlsRejectUnauthorized must be boolean');
   if (c.endpoint) { const u=new URL(c.endpoint); if(!['http:','https:'].includes(u.protocol)||u.username||u.password) throw Error('Invalid endpoint'); }
   for(const id of [c.memberId,c.clientId]) if(!text(id,128)) throw Error('Invalid member/client id');
   mkdirSync(c.cacheDir,{recursive:true,mode:0o700});
@@ -39,19 +47,57 @@ export function options(raw={}) {
 export function atomicJSON(path,value) {
   const tmp=path+'.'+randomUUID()+'.tmp'; writeFileSync(tmp,JSON.stringify(value),{mode:0o600}); renameSync(tmp,path);
 }
+// An isolated request: never change the process-wide TLS settings or follow redirects.
+function postWithoutCertificateCheck(url,headers,body) {
+  return new Promise((resolve,reject)=>{
+    const req=httpsRequest(url,{method:'POST',headers,agent:false,rejectUnauthorized:false,signal:AbortSignal.timeout(5000)},res=>{
+      const chunks=[];let size=0;
+      res.on('error',reject);
+      res.on('data',chunk=>{
+        size+=chunk.length;
+        if(size>1024*1024){res.destroy(new Error('Collector response too large'));return;}
+        chunks.push(chunk);
+      });
+      res.on('end',()=>resolve({ok:res.statusCode>=200&&res.statusCode<300,status:res.statusCode,
+        json:async()=>JSON.parse(Buffer.concat(chunks).toString('utf8'))}));
+    });
+    req.on('error',reject);req.end(body);
+  });
+}
+export function uploadErrorSummary(error) {
+  // Do not log raw errors: URLs, headers and event contents may contain secrets.
+  if (/^Collector HTTP \d{3}$/.test(error?.message)) return error.message;
+  for(const code of [error?.code,error?.cause?.code]) {
+    if(typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) return code;
+  }
+  if(error?.message==='Invalid acknowledgement; queue retained') return 'Invalid acknowledgement';
+  return 'Upload failed; check endpoint, credentials and network';
+}
+export async function postCollector(config,path,payload) {
+  if(!config.endpoint)throw Error('Collector endpoint missing');
+  const url=config.endpoint.replace(/\/$/,'')+path;
+  const headers={'Content-Type':'application/json',...(config.token?{Authorization:'Bearer '+config.token}:{})};
+  const body=JSON.stringify(payload);
+  const r=config.tlsRejectUnauthorized===false&&new URL(url).protocol==='https:'
+    ? await postWithoutCertificateCheck(url,headers,body)
+    : await fetch(url,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(5000)});
+  if(!r.ok)throw Error('Collector HTTP '+r.status);
+  return r.json();
+}
 export class Store {
   constructor(config) { this.config=config; this.pending=join(config.cacheDir,'pending'); this.bindings=join(config.cacheDir,'bindings'); mkdirSync(this.pending,{recursive:true});mkdirSync(this.bindings,{recursive:true}); }
   bindingPath(session) { if(!session)throw Error('Missing DSH session');return join(this.bindings,sha(String(session))+'.json'); }
   get(session) { try{return JSON.parse(readFileSync(this.bindingPath(session),'utf8'));}catch{return null;} }
   bind(session,data) {
     if(!text(data.task_id,128)||!data.task_id||!text(data.title,200)||!data.title)throw Error('task_id/title required');
-    for(const k of ['evaluation_id','case_id','variant','rules_version','skills_version','baseline_commit','environment_id','model_version','dataset_split']) if(data[k]!==undefined&&!text(data[k],200))throw Error('Invalid '+k);
+    for(const k of ['evaluation_id','case_id','variant','rules_version','skills_version','baseline_commit','environment_id','model_version','dataset_split','task_type']) if(data[k]!==undefined&&!text(data[k],200))throw Error('Invalid '+k);
     const old=this.get(session);
     if(old?.task_id===data.task_id) return old;
     const b={task_id:data.task_id,title:data.title,run_id:randomUUID(),session_id:String(session),
       evaluation_id:data.evaluation_id||'',case_id:data.case_id||'',variant:data.variant||'',
       rules_version:data.rules_version||'',skills_version:data.skills_version||'',
-      baseline_commit:data.baseline_commit||'',environment_id:data.environment_id||'',model_version:data.model_version||'',dataset_split:data.dataset_split||''};
+      baseline_commit:data.baseline_commit||'',environment_id:data.environment_id||'',model_version:data.model_version||'',dataset_split:data.dataset_split||'',task_type:data.task_type||this.config.taskType||'software'};
+    if(!['software','document','diagnosis'].includes(b.task_type))throw Error('Invalid task_type');
     atomicJSON(this.bindingPath(session),b); this.emit(b,'task.started',{...b,stage:'analysis'},'self_report');return b;
   }
   emit(b,type,data,evidence='observed',eventId=randomUUID()) {
@@ -79,10 +125,7 @@ export class Store {
       const names=readdirSync(this.pending).filter(n=>n.endsWith('.json')).sort().slice(0,100);
       if(!names.length)return {sent:0};
       const events=names.map(n=>JSON.parse(readFileSync(join(this.pending,n),'utf8')));
-      const r=await fetch(this.config.endpoint.replace(/\/$/,'')+'/api/events',{method:'POST',redirect:'error',
-        headers:{'Content-Type':'application/json',...(this.config.token?{Authorization:'Bearer '+this.config.token}:{})},body:JSON.stringify({events}),signal:AbortSignal.timeout(5000)});
-      if(!r.ok)throw Error('Collector HTTP '+r.status);
-      const ack=await r.json();
+      const ack=await postCollector(this.config,'/api/events',{events});
       if(!Array.isArray(ack.accepted_ids))throw Error('Invalid acknowledgement; queue retained');
       const sent=new Set(events.map(e=>e.event_id));
       const ids=new Set(ack.accepted_ids.filter(id=>sent.has(id)));
@@ -118,4 +161,22 @@ export function snapshot(root) {
 }
 export function fileVersions(root,files) {
   return files.map(p=>{try{const full=safeFile(root,p);if(lstatSync(full).size>2*1024*1024)throw Error('Too large');return {path:p,sha256:sha(readFileSync(full)),source:'configured_file_snapshot'};}catch{return {path:p,sha256:null,source:'unavailable'};}});
+}
+
+// Discover only entry documents within conventional skill folders, never follow links.
+export function skillVersions(root, configured=[]) {
+  const files=new Set(configured);let visited=0;
+  const walk=(directory,depth=0)=>{
+    if(depth>4||visited>500||files.size>=128)return;
+    let entries;try{entries=readdirSync(join(root,directory),{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name));}catch{return;}
+    for(const entry of entries){
+      if(++visited>500||files.size>=128)break;
+      if(entry.isSymbolicLink())continue;
+      const path=join(directory,entry.name);
+      if(entry.isDirectory())walk(path,depth+1);
+      else if(entry.isFile()&&entry.name==='SKILL.md')files.add(path);
+    }
+  };
+  for(const directory of ['skills','.skills','.agents/skills','.dsh/skills','.claude/skills'])walk(directory);
+  return fileVersions(root,[...files].sort());
 }

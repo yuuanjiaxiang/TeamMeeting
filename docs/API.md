@@ -261,3 +261,12 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 `GET /api/thank-you/insights?from=YYYY-MM-DD&to=YYYY-MM-DD&receiver_id=ID` 遵循 `thanks.view` 和组织访问检查，只返回当前组织直属、参与感谢榜单的 TOP3 接收者。发送者范围为当前及祖先组织，和榜单口径一致；日期范围不超过一年。`receiver_id` 可省略以读取 TOP3，指定非 TOP3 或其他团队成员返回 404。报告包含 `words`（关键词及提及记录数）、`thanks`、`summary`、原文 `examples`、UTC `generated_at` 和分析方法。只复用与当前原始记录指纹一致的缓存，不返回过期文字墙。
 
 已有会议可由管理员点击“更新参会人”修改名单（PATCH `/api/meetings/{id}` 的 `participant_user_ids`）；至少一位当前团队有效成员。移除成员后，其原签到记录保留，但不计入当前名单统计。普通成员和管理员均可为当前团队本场受邀成员代签到（POST `/api/meetings/{id}/attendance`），普通成员不提交乐捐金额或收款状态，这些财务信息仅管理员可修改。上级继承会议、已结束或归档会议只读；管理员重新开启后可修改。访客不允许签到。Thank You TOP3 小心心展开关键词词云，以字号表示频率，悬停可查看提及次数；默认每周更新。
+
+## AI 工程 v0.3 扩展
+
+- `GET /api/ai-audit/insights?days=7|30&task_type=document`：当前/上期趋势、每日样本和证据改进候选。最多2000次执行，返回truncated。
+- `GET /api/ai-audit/ab?evaluation_id=...&left=A&right=B`：固定条件等量配对、排除原因和逐题结果。
+- `GET /api/ai-audit/templates`、`POST /api/ai-audit/templates`：读取三类模板；管理员提交task_type、version、suite_version、case_ids、required_checks，乐观并发保护，历史快照不回写。
+- `GET /api/ai-audit/health`：按现有账号/团队范围读取客户端状态，不返回凭证哈希。
+- `POST /api/ai-audit/api/heartbeat`：Bearer写入凭证提交pending、version、last_error，验证成员组织与权限，返回ok/member_id。
+- task.started支持task_type（software/document/diagnosis）；run响应新增exit_status，独立于历史人工评审。全部读取沿用既有精确团队及本人/管理员权限。

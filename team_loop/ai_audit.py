@@ -7,7 +7,7 @@ from .common import AppError
 
 STAGES = ('analysis', 'development', 'build', 'deploy', 'validation', 'review', 'blocked', 'done')
 FIELDS = {
-    'task.started': ('title', 'evaluation_id', 'case_id', 'variant', 'rules_version', 'skills_version', 'stage', 'baseline_commit', 'environment_id', 'model_version', 'dataset_split'),
+    'task.started': ('title', 'evaluation_id', 'case_id', 'variant', 'rules_version', 'skills_version', 'stage', 'baseline_commit', 'environment_id', 'model_version', 'dataset_split', 'task_type'),
     'task.progress': ('stage', 'blocker', 'next_step'),
     'candidate.snapshot': ('commit_sha', 'candidate_id', 'complete', 'reason', 'rules', 'skills'),
     'tool.completed': ('tool_name', 'call_id', 'is_error', 'error_code'),
@@ -40,6 +40,13 @@ def init_schema(conn):
     )
     for sql in statements:
         conn.execute(sql)
+    from .database import ensure_column
+    ensure_column(conn, 'ai_audit_clients', 'health_json', "TEXT NOT NULL DEFAULT '{}'")
+    conn.execute('''CREATE TABLE IF NOT EXISTS ai_audit_templates (
+        id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES org_units(id),
+        task_type TEXT NOT NULL, version INTEGER NOT NULL, policy_json TEXT NOT NULL,
+        created_by INTEGER NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+        UNIQUE(org_id,task_type,version))''')
     # New access is opt-in for existing/custom user types; administrators bypass module ACLs.
     conn.execute("""INSERT OR IGNORE INTO module_permissions
         (user_type_key,module_key,can_view,can_create,can_edit,can_delete,updated_at)
@@ -77,6 +84,8 @@ def validate_event(event):
         text(data.get('title'), 'title', 200, True)
         for key in ('evaluation_id', 'case_id', 'variant', 'rules_version', 'skills_version', 'baseline_commit', 'environment_id', 'model_version', 'dataset_split'):
             text(data.get(key, ''), key)
+        if data.get('task_type', 'software') not in ('software', 'document', 'diagnosis'):
+            raise AppError(400, '未知任务类型')
     if event['type'] == 'task.progress':
         if data.get('stage') not in STAGES:
             raise AppError(400, '未知任务阶段')
@@ -122,6 +131,22 @@ def validate_event(event):
 def project(state, event):
     """Per-field sequence guards handle retry batches arriving in any order."""
     kind, seq, data = event['type'], event['local_sequence'], event['data']
+    # Ingest deduplicates immutable events before projection; include late older checks in statistics.
+    state['first_event'] = min(state.get('first_event', event['time']), event['time'])
+    if kind == 'check.completed':
+        stats = state.setdefault('attempt_stats', {}).setdefault(data['kind'], {'count': 0, 'duration_ms': 0})
+        stats['count'] += 1
+        duration = data.get('duration_ms')
+        if type(duration) in (int, float) and 0 <= duration <= 7 * 86400000:
+            stats['duration_ms'] += duration
+        if seq < stats.get('first_sequence', 2**53):
+            stats.update(first_sequence=seq, first=data, first_snapshot_verified=bool(state.get('snapshot', {}).get('complete') and state.get('candidate_id') == data.get('candidate_id') and state.get('sequences', {}).get('candidate.snapshot', 2**53) < seq))
+    if kind == 'candidate.snapshot' and data.get('complete') is True:
+        for stats in state.get('attempt_stats', {}).values():
+            if stats.get('first', {}).get('candidate_id') == data.get('candidate_id') and seq < stats.get('first_sequence', 0):
+                stats['first_snapshot_verified'] = True
+    if kind == 'candidate.snapshot' and seq < state.get('first_snapshot_sequence', 2**53):
+        state['first_snapshot_sequence'], state['first_snapshot'] = seq, data
     versions = state.setdefault('sequences', {})
     slot = kind + (':' + data['kind'] if kind == 'check.completed' else '')
     if seq <= versions.get(slot, 0):
@@ -129,15 +154,24 @@ def project(state, event):
     versions[slot] = seq
     if kind == 'task.started':
         state.update({k: v for k, v in data.items() if k != 'stage'})
-        if versions.get('task.progress', 0) < seq:
-            state['stage'] = 'analysis'
+        state['started_at'] = event['time']
+        if state.get('stage_sequence', 0) < seq:
+            state['stage'], state['stage_sequence'] = 'analysis', seq
     elif kind == 'task.progress':
-        state.update(data)
+        state.update({k: v for k, v in data.items() if k != 'stage'})
+        if state.get('stage_sequence', 0) < seq:
+            state['stage'], state['stage_sequence'] = data['stage'], seq
     elif kind == 'candidate.snapshot':
+        previous = state.get('snapshot')
+        if previous is not None and any(previous.get(k, []) != data.get(k, []) for k in ('rules', 'skills')):
+            state['capability_sequence'] = seq
         state['snapshot'] = data
         state['candidate_id'] = data.get('candidate_id') if data.get('complete') is True else None
     elif kind == 'check.completed':
         state.setdefault('checks', {})[data['kind']] = data
+        state.setdefault('check_times', {})[data['kind']] = event['time']
+        if state.get('stage_sequence', 0) < seq:
+            state['stage'], state['stage_sequence'] = {'build': 'build', 'deploy': 'deploy', 'test': 'validation'}[data['kind']], seq
     state['last_event'] = event['time'] if seq >= state.get('last_sequence', 0) else state.get('last_event')
     state['last_sequence'] = max(seq, state.get('last_sequence', 0))
     return kind in ('task.started', 'candidate.snapshot', 'check.completed')
@@ -149,9 +183,14 @@ def gate(state, policy):
     if not candidate:
         reasons.append('缺少完整候选代码快照')
     if not policy.get('suite_version') or not policy.get('case_ids'):
-        reasons.append('管理员尚未确认测试集版本与必跑用例')
-    for kind, label in (('build', '编译'), ('deploy', '部署'), ('test', '测试')):
+        reasons.append('尚未配置出口模板的测试集版本与必跑用例')
+    for kind, label in (('build', '编译'), ('deploy', '部署'), ('test', '验证')):
+        if kind not in policy.get('required_checks', ['build', 'deploy', 'test']):
+            continue
         c = state.get('checks', {}).get(kind, {})
+        if state.get('sequences', {}).get('check.completed:' + kind, 0) < state.get('capability_sequence', 0):
+            reasons.append(f'{label}早于规则或Skills变更，需重新验证')
+            continue
         if not candidate or c.get('candidate_id') != candidate or c.get('after_candidate_id') != candidate or c.get('unchanged') is not True:
             reasons.append(f'{label}证据缺失、过期或执行中代码变化')
             continue
@@ -189,7 +228,7 @@ def run_payload(row):
         status = 'pending'
     else:
         status = 'ready'
-    return {**result, 'state': state, 'policy': policy, 'review': review, 'status': status, 'gate_reasons': reasons}
+    return {**result, 'state': state, 'policy': policy, 'review': review, 'status': status, 'exit_status': 'passed' if not reasons else 'incomplete', 'gate_reasons': reasons}
 
 
 def compare_runs(left, right):

@@ -6,7 +6,8 @@ import secrets
 
 from ..common import AppError, connect, now_iso, read_json
 from ..database import write_audit
-from ..ai_audit import validate_event, project, gate, run_payload, compare_runs, text
+from ..ai_audit import validate_event, project, gate, run_payload, compare_runs, text, FIELDS
+from ..ai_audit_insights import default_policy, insights, ab_compare, TASK_TYPES
 
 
 class AiAuditHandlerMixin:
@@ -35,6 +36,8 @@ class AiAuditHandlerMixin:
         return row
 
     def route_ai_audit(self, method, path, query):
+        if path == '/api/ai-audit/api/heartbeat' and method == 'POST':
+            return self.audit_heartbeat()
         if path == '/api/ai-audit/api/events' and method == 'POST':
             return self.audit_ingest()
         user = self.current_user()
@@ -45,6 +48,63 @@ class AiAuditHandlerMixin:
             if method != 'GET':
                 conn.execute('BEGIN IMMEDIATE')
             org = self.audit_scope(conn, user)
+            if path == '/api/ai-audit/templates':
+                if method == 'GET':
+                    return {'templates': [self.audit_template(conn, org, kind) for kind in TASK_TYPES]}
+                if method == 'POST':
+                    if user['role'] != 'admin':
+                        raise AppError(403, '仅管理员可配置团队出口模板')
+                    kind = body.get('task_type')
+                    if kind not in TASK_TYPES:
+                        raise AppError(400, '未知任务类型')
+                    current = self.audit_template(conn, org, kind)
+                    if body.get('version') != current['template_version']:
+                        raise AppError(409, '模板已变化，请刷新后重试')
+                    suite = text(body.get('suite_version'), '测试集版本', 200, True)
+                    ids = body.get('case_ids')
+                    checks = body.get('required_checks')
+                    if not isinstance(ids, list) or not 1 <= len(ids) <= 100:
+                        raise AppError(400, '需要1至100个必跑用例')
+                    if not isinstance(checks, list) or 'test' not in checks or any(k not in ('build', 'deploy', 'test') for k in checks):
+                        raise AppError(400, '出口必须包含验证环节')
+                    policy = {**default_policy(kind), 'template_version': current['template_version'] + 1,
+                              'suite_version': suite, 'case_ids': list(dict.fromkeys(text(v, '用例编号', 80, True) for v in ids)),
+                              'required_checks': list(dict.fromkeys(checks))}
+                    conn.execute('INSERT INTO ai_audit_templates(org_id,task_type,version,policy_json,created_by,created_at) VALUES(?,?,?,?,?,?)',
+                                 (org, kind, policy['template_version'], json.dumps(policy, ensure_ascii=False), user['id'], now_iso()))
+                    write_audit(conn, user, 'ai_audit.template', 'ai_audit_template', kind, '更新团队出口模板', policy, self.client_address[0])
+                    return {'template': policy, 'notice': '仅用于后续执行；历史执行保留原出口口径'}
+            if path in ('/api/ai-audit/insights', '/api/ai-audit/ab') and method == 'GET':
+                where, params = ['r.org_id=?'], [org]
+                if user['role'] != 'admin':
+                    where.append('r.user_id=?'); params.append(user['id'])
+                if path.endswith('/insights'):
+                    try:
+                        days = int(query.get('days', ['7'])[0])
+                    except ValueError:
+                        raise AppError(400, '时间范围不正确')
+                    if days not in (7, 30):
+                        raise AppError(400, '支持7天或30天')
+                    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days * 2 + 1)).isoformat()[:10]
+                    where.append('r.updated_at>=?'); params.append(cutoff)
+                else:
+                    evaluation = text(query.get('evaluation_id', [''])[0], '评测编号', 200, True)
+                    where.append("json_extract(r.state_json,'$.evaluation_id')=?"); params.append(evaluation)
+                records = conn.execute('SELECT r.*,u.display_name AS member_name FROM ai_audit_runs r JOIN users u ON u.id=r.user_id WHERE ' + ' AND '.join(where) + ' ORDER BY r.id DESC LIMIT 2001', params).fetchall()
+                runs = [run_payload(r) for r in records[:2000]]
+                result = insights(runs, days, query.get('task_type', [''])[0]) if path.endswith('/insights') else ab_compare(runs, evaluation, text(query.get('left', [''])[0], 'A版本', 200, True), text(query.get('right', [''])[0], 'B版本', 200, True))
+                if path.endswith('/ab') and query.get('left') == query.get('right'):
+                    raise AppError(400, 'A/B须选择不同版本')
+                result['truncated'] = len(records) > 2000
+                return result
+            if path == '/api/ai-audit/health' and method == 'GET':
+                sql, params = 'SELECT c.id,c.label,c.last_seen,c.expires_at,c.revoked_at,c.health_json,u.display_name FROM ai_audit_clients c JOIN users u ON u.id=c.user_id WHERE c.org_id=?', [org]
+                if user['role'] != 'admin':
+                    sql += ' AND c.user_id=?'; params.append(user['id'])
+                clients = []
+                for row in conn.execute(sql + ' ORDER BY c.id DESC LIMIT 100', params):
+                    c = dict(row); c['health'] = json.loads(c.pop('health_json')); clients.append(c)
+                return {'clients': clients}
             if path == '/api/ai-audit/compare' and method == 'GET':
                 left = self.audit_run(conn, query.get('left', [''])[0], user, org)
                 right = self.audit_run(conn, query.get('right', [''])[0], user, org)
@@ -180,6 +240,13 @@ class AiAuditHandlerMixin:
                     key = conn.execute('INSERT INTO ai_audit_runs(run_id,task_id,client_id,user_id,org_id,source_client,title,stage,status,updated_at,state_json) VALUES(?,?,?,?,?,?,?,\'analysis\',\'pending\',?,\'{}\')', (event['run_id'], event['task_id'], client['id'], user['id'], client['org_id'], event['client_id'], event['task_id'], now_iso())).lastrowid
                     row = conn.execute('SELECT * FROM ai_audit_runs WHERE id=?', (key,)).fetchone()
                 state = json.loads(row['state_json'])
+                if event['type'] == 'task.started' and 'task.started' in state.get('sequences', {}):
+                    for field in FIELDS['task.started']:
+                        if field == 'stage':
+                            continue
+                        default = 'software' if field == 'task_type' else ''
+                        if state.get(field, default) != event['data'].get(field, default):
+                            raise AppError(409, '同一次执行的任务类型和对照条件不可改写，请新建执行')
                 old_candidate = state.get('candidate_id')
                 old_snapshot = state.get('snapshot', {})
                 changed = project(state, event)
@@ -187,10 +254,39 @@ class AiAuditHandlerMixin:
                     changed = False
                 revision = row['revision'] + int(changed)
                 policy = json.loads(row['policy_json'])
+                if not policy or (event['type'] == 'task.started' and 'task.started' not in json.loads(row['state_json']).get('sequences', {}) and policy.get('source') == 'template'):
+                    policy = self.audit_template(conn, client['org_id'], state.get('task_type', 'software'))
                 review = json.loads(row['review_json'] or 'null')
                 status = (review['outcome'] if review['revision'] == revision else 'stale') if review else ('pending' if gate(state, policy) else 'ready')
                 conn.execute('INSERT INTO ai_audit_events(client_id,event_id,run_pk,sequence,payload,received_at) VALUES(?,?,?,?,?,?)', (client['id'], event['event_id'], row['id'], event['local_sequence'], payload, now_iso()))
-                conn.execute('UPDATE ai_audit_runs SET state_json=?,title=?,stage=?,status=?,revision=?,updated_at=? WHERE id=?', (json.dumps(state, ensure_ascii=False), state.get('title', row['task_id']), state.get('stage', 'analysis'), status, revision, now_iso(), row['id']))
+                conn.execute('UPDATE ai_audit_runs SET state_json=?,title=?,stage=?,status=?,revision=?,updated_at=?,policy_json=? WHERE id=?', (json.dumps(state, ensure_ascii=False), state.get('title', row['task_id']), state.get('stage', 'analysis'), status, revision, now_iso(), json.dumps(policy, ensure_ascii=False), row['id']))
                 accepted.append(event['event_id'])
             conn.execute('UPDATE ai_audit_clients SET last_seen=? WHERE id=?', (now_iso(), client['id']))
         return {'accepted_ids': accepted}
+
+    def audit_template(self, conn, org, kind):
+        row = conn.execute('SELECT policy_json FROM ai_audit_templates WHERE org_id=? AND task_type=? ORDER BY version DESC LIMIT 1', (org, kind)).fetchone()
+        return json.loads(row['policy_json']) if row else default_policy(kind)
+
+    def audit_heartbeat(self):
+        header = self.headers.get('Authorization', '')
+        if not header.startswith('Bearer ') or len(header) > 200:
+            raise AppError(401, '缺少采集凭证')
+        body = self.audit_body()
+        pending = body.get('pending', 0)
+        if type(pending) is not int or not 0 <= pending <= 1000000:
+            raise AppError(400, '待传数量不正确')
+        health = {'pending': pending, 'version': text(body.get('version', ''), '插件版本', 40),
+                  'last_error': text(body.get('last_error', ''), '连接错误', 120), 'received_at': now_iso()}
+        with connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            client = conn.execute('SELECT * FROM ai_audit_clients WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?',
+                                  (hashlib.sha256(header[7:].encode()).hexdigest(), now_iso())).fetchone()
+            if not client:
+                raise AppError(401, '凭证已失效或被撤销')
+            user = conn.execute('SELECT * FROM users WHERE id=? AND active=1', (client['user_id'],)).fetchone()
+            if not user or user['org_unit_id'] != client['org_id']:
+                raise AppError(403, '成员或组织已变化')
+            self.require_module(dict(user), 'ai-audit', 'create')
+            conn.execute('UPDATE ai_audit_clients SET last_seen=?,health_json=? WHERE id=?', (now_iso(), json.dumps(health, ensure_ascii=False), client['id']))
+            return {'ok': True, 'member_id': str(user['id'])}

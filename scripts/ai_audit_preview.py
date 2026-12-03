@@ -1,5 +1,6 @@
 """Disposable loopback-only UI preview, independent of the production database."""
 import argparse
+import datetime as dt
 import os
 import sys
 import tempfile
@@ -33,7 +34,7 @@ def main():
             def event(kind, data, evidence='tool'):
                 nonlocal seq
                 seq += 1
-                events.append(dict(schema_version=1,event_id=f'demo-{seq}',client_id='preview',member_id=client['member_id'],task_id='EH-001',run_id=run,time='2026-12-01T00:00:00Z',local_sequence=seq,type=kind,evidence=evidence,data=data))
+                events.append(dict(schema_version=1,event_id=f'demo-{seq}',client_id='preview',member_id=client['member_id'],task_id='EH-001',run_id=run,time=dt.datetime.now(dt.timezone.utc).isoformat(),local_sequence=seq,type=kind,evidence=evidence,data=data))
             event('task.started', dict(title='[DEMO] EH 错误信息重复修复',evaluation_id='EH-regression',case_id='EH-001',variant=variant,rules_version=variant,skills_version=variant,baseline_commit='baseline-001',environment_id='SIL-A',model_version='model-fixed',dataset_split='holdout'),'self_report')
             event('task.progress',dict(stage='validation',next_step='核对独立验收证据',blocker=''),'self_report')
             candidate = ('a' if variant=='v1' else 'b')*64
@@ -41,7 +42,8 @@ def main():
             for kind in ('build','deploy','test'):
                 data=dict(kind=kind,candidate_id=candidate,after_candidate_id=candidate,unchanged=True,exit_code=0,result='passed')
                 if kind=='test':
-                    data['report']=dict(suite_version='eh-v1',passed=1,failed=0,not_run=0,skipped=0,cases=[dict(id='EH-001',status='passed',expected='同一故障仅一次上报',actual='观察到一次上报')])
+                    data['report']=dict(suite_version='eh-v1',passed=int(variant=='v2'),failed=int(variant=='v1'),not_run=0,skipped=0,cases=[dict(id='EH-001',status='passed' if variant=='v2' else 'failed',expected='同一故障仅一次上报',actual='观察到一次上报' if variant=='v2' else '观察到重复上报')])
+                    data['exit_code']=int(variant=='v1')
                 event('check.completed',data)
             request_json(collector, base+'/api/ai-audit/api/events', 'POST', {'events':events})
         for r in request_json(admin, base+'/api/ai-audit/runs')['runs']:
