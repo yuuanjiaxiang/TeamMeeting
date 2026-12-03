@@ -4,7 +4,7 @@ import { resolve, join, relative, isAbsolute } from 'node:path';
 import { mkdirSync, writeFileSync, renameSync, readFileSync, readdirSync, unlinkSync, lstatSync, realpathSync, openSync, closeSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { request as httpsRequest } from 'node:https';
-import { readConnection } from './connection.mjs';
+import { readConnection, osUsername } from './connection.mjs';
 
 export const sha = x => createHash('sha256').update(x).digest('hex');
 export const STAGES = ['analysis','development','build','deploy','validation','review','blocked','done'];
@@ -34,14 +34,23 @@ export function options(raw={}) {
     flushIntervalMs: raw.flushIntervalMs ?? 10000,
     autoBind: raw.autoBind ?? saved.autoBind ?? false,
     taskType: raw.taskType ?? saved.taskType ?? 'software',
+    identityMode: raw.identityMode ?? saved.identityMode ?? 'token',
   };
   if (!Array.isArray(c.rulesFiles)||!Array.isArray(c.skillsFiles)||!Number.isInteger(c.flushIntervalMs)||c.flushIntervalMs<1000) throw Error('Invalid configuration');
+  if(!['token','os-user'].includes(c.identityMode))throw Error('Invalid identity mode');
   if (typeof c.autoBind !== 'boolean'||!['software','document','diagnosis'].includes(c.taskType))throw Error('Invalid automatic collection settings');
   if (typeof c.tlsRejectUnauthorized !== 'boolean') throw Error('tlsRejectUnauthorized must be boolean');
   if (c.endpoint) { const u=new URL(c.endpoint); if(!['http:','https:'].includes(u.protocol)||u.username||u.password) throw Error('Invalid endpoint'); }
   for(const id of [c.memberId,c.clientId]) if(!text(id,128)) throw Error('Invalid member/client id');
   mkdirSync(c.cacheDir,{recursive:true,mode:0o700});
   if (!c.clientId) { const p=join(c.cacheDir,'client-id'); try { c.clientId=readFileSync(p,'utf8').trim(); } catch { try {writeFileSync(p,randomUUID(),{flag:'wx',mode:0o600});}catch{} c.clientId=readFileSync(p,'utf8').trim(); } }
+  if(c.identityMode==='os-user'){
+    c.osUsername=osUsername();c.token='';c.memberId='unassigned';
+    try{
+      const d=JSON.parse(readFileSync(join(c.cacheDir,'auto-device.json'),'utf8'));
+      if(d.username===c.osUsername&&d.endpoint===c.endpoint&&d.device_id===c.clientId&&/^\d+$/.test(String(d.memberId))){c.token=d.token;c.memberId=String(d.memberId);c.identityExpiresAt=d.expires_at;}
+    }catch{}
+  }
   return c;
 }
 export function atomicJSON(path,value) {
@@ -66,6 +75,7 @@ function postWithoutCertificateCheck(url,headers,body) {
 }
 export function uploadErrorSummary(error) {
   // Do not log raw errors: URLs, headers and event contents may contain secrets.
+  if(error?.code?.startsWith('AUDIT_')&&/^AUDIT_[A-Z_]{1,50}$/.test(error.code))return error.code;
   if (/^Collector HTTP \d{3}$/.test(error?.message)) return error.message;
   for(const code of [error?.code,error?.cause?.code]) {
     if(typeof code==='string'&&/^[A-Z][A-Z0-9_]{0,63}$/.test(code)) return code;
@@ -81,7 +91,23 @@ export async function postCollector(config,path,payload) {
   const r=config.tlsRejectUnauthorized===false&&new URL(url).protocol==='https:'
     ? await postWithoutCertificateCheck(url,headers,body)
     : await fetch(url,{method:'POST',redirect:'error',headers,body,signal:AbortSignal.timeout(5000)});
-  if(!r.ok)throw Error('Collector HTTP '+r.status);
+  if(!r.ok){
+    const error=new Error('Collector HTTP '+r.status);
+    if(path==='/api/enroll'){
+      try{
+        const response=await r.json();
+        const codes={
+          '来源不在团队工号自动接入范围内':'AUDIT_SOURCE_DENIED',
+          '工号未匹配到当前可信团队的唯一有效账号':'AUDIT_ACCOUNT_UNMATCHED',
+          '设备已撤销或登记信息不匹配，请联系管理员':'AUDIT_DEVICE_REVOKED',
+          '设备所属账号或团队已变化，请联系管理员':'AUDIT_ACCOUNT_CHANGED',
+          '代理来源尚未正确配置，不能使用工号自动接入':'AUDIT_PROXY_UNTRUSTED',
+        };
+        if(codes[response.error])error.code=codes[response.error];
+      }catch{}
+    }
+    throw error;
+  }
   return r.json();
 }
 export class Store {

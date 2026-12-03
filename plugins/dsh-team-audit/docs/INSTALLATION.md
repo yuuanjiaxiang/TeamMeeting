@@ -1,3 +1,7 @@
+# v0.3.1 自动工号接入
+
+Windows 双击 `auto-connect.cmd`，选择工程，重启DSH即可读取USERNAME自动关联已有账号，无需成员领取Token。管理员在TeamMeeting接入页一次启用可信来源网段；匹配系统工号或登录账号，不自动建人或扩大权限。默认使用rs.sicarrier.com及当前自签名试点配置。其他部署可下载不含个人凭证的团队配置，再用import-connection.cmd导入。旧队列先使用原配置补传。
+
 # v0.3 接入入口
 
 新试用优先在 TeamMeeting“AI工程 → 接入插件”下载配置JSON，安装v0.3.0后双击 `import-connection.cmd` 导入，选择工程并重启。普通会话自动绑定，`audit_status` 查看连接。完整行为以工程 `docs/AI_AUDIT.md` 为准。以下为旧版故障修复记录和高级手动接入方式。

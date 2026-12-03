@@ -3,10 +3,14 @@ import datetime as dt
 import hashlib
 import json
 import secrets
+import re
+import ipaddress
 
 from ..common import AppError, connect, now_iso, read_json
 from ..database import write_audit
+from ..config import TRUST_PROXY
 from ..ai_audit import validate_event, project, gate, run_payload, compare_runs, text, FIELDS
+from ..ai_audit_identity import account_name, collector_networks, trusted_source
 from ..ai_audit_insights import default_policy, insights, ab_compare, TASK_TYPES
 
 
@@ -36,6 +40,8 @@ class AiAuditHandlerMixin:
         return row
 
     def route_ai_audit(self, method, path, query):
+        if path == '/api/ai-audit/api/enroll' and method == 'POST':
+            return self.audit_enroll()
         if path == '/api/ai-audit/api/heartbeat' and method == 'POST':
             return self.audit_heartbeat()
         if path == '/api/ai-audit/api/events' and method == 'POST':
@@ -48,6 +54,21 @@ class AiAuditHandlerMixin:
             if method != 'GET':
                 conn.execute('BEGIN IMMEDIATE')
             org = self.audit_scope(conn, user)
+            if path == '/api/ai-audit/enrollment-settings':
+                if user['role'] != 'admin':
+                    raise AppError(403, '仅管理员可配置可信接入来源')
+                row = conn.execute('SELECT * FROM ai_audit_enrollment WHERE org_id=?', (org,)).fetchone()
+                if method == 'GET':
+                    return {'enabled': bool(row['enabled']) if row else False, 'networks': json.loads(row['networks_json']) if row else [], 'version': row['updated_at'] if row else ''}
+                if method == 'POST':
+                    if body.get('version', '') != (row['updated_at'] if row else ''):
+                        raise AppError(409, '接入设置已变化，请刷新后重试')
+                    if type(body.get('enabled')) is not bool:
+                        raise AppError(400, '接入开关格式不正确')
+                    networks = collector_networks(body.get('networks')) if body['enabled'] else []
+                    conn.execute('INSERT INTO ai_audit_enrollment(org_id,enabled,networks_json,updated_at) VALUES(?,?,?,?) ON CONFLICT(org_id) DO UPDATE SET enabled=excluded.enabled,networks_json=excluded.networks_json,updated_at=excluded.updated_at', (org, int(body['enabled']), json.dumps(networks), dt.datetime.now().isoformat()))
+                    write_audit(conn, user, 'ai_audit.enrollment_settings', 'org', org, '工号自动接入范围', {'enabled': body['enabled'], 'networks': networks}, self.client_address[0])
+                    return {'ok': True}
             if path == '/api/ai-audit/templates':
                 if method == 'GET':
                     return {'templates': [self.audit_template(conn, org, kind) for kind in TASK_TYPES]}
@@ -98,7 +119,7 @@ class AiAuditHandlerMixin:
                 result['truncated'] = len(records) > 2000
                 return result
             if path == '/api/ai-audit/health' and method == 'GET':
-                sql, params = 'SELECT c.id,c.label,c.last_seen,c.expires_at,c.revoked_at,c.health_json,u.display_name FROM ai_audit_clients c JOIN users u ON u.id=c.user_id WHERE c.org_id=?', [org]
+                sql, params = 'SELECT c.id,c.label,c.last_seen,c.expires_at,c.revoked_at,c.health_json,c.os_username,u.display_name FROM ai_audit_clients c JOIN users u ON u.id=c.user_id WHERE c.org_id=?', [org]
                 if user['role'] != 'admin':
                     sql += ' AND c.user_id=?'; params.append(user['id'])
                 clients = []
@@ -111,7 +132,7 @@ class AiAuditHandlerMixin:
                 return compare_runs(run_payload(left), run_payload(right))
             if path == '/api/ai-audit/clients':
                 if method == 'GET':
-                    return {'clients': [dict(r) for r in conn.execute('SELECT id,label,created_at,expires_at,revoked_at,last_seen FROM ai_audit_clients WHERE user_id=? AND org_id=? ORDER BY id DESC', (user['id'], org))]}
+                    return {'clients': [dict(r) for r in conn.execute('SELECT id,label,created_at,expires_at,revoked_at,last_seen,os_username FROM ai_audit_clients WHERE user_id=? AND org_id=? ORDER BY id DESC', (user['id'], org))]}
                 if method == 'POST':
                     if user['org_unit_id'] != org:
                         raise AppError(400, '采集凭证须在本人所属团队中创建')
@@ -290,3 +311,55 @@ class AiAuditHandlerMixin:
             self.require_module(dict(user), 'ai-audit', 'create')
             conn.execute('UPDATE ai_audit_clients SET last_seen=?,health_json=? WHERE id=?', (now_iso(), json.dumps(health, ensure_ascii=False), client['id']))
             return {'ok': True, 'member_id': str(user['id'])}
+
+    def audit_enroll(self):
+        body = self.audit_body()
+        username = account_name(body.get('username'))
+        device = text(body.get('device_id'), '设备编号', 128, True)
+        proof = body.get('device_token')
+        if not isinstance(proof, str) or not re.fullmatch(r'[a-f0-9]{64}', proof):
+            raise AppError(400, '设备登记格式不正确')
+        label = text(body.get('label', 'DSH'), '设备名称', 80, True)
+        digest = hashlib.sha256(proof.encode()).hexdigest()
+        with connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            # client_address is normalized only by the existing trusted-loopback proxy handling.
+            source = self.client_address[0]
+            forwarded = self.headers.get('X-Forwarded-For')
+            if forwarded:
+                if not TRUST_PROXY:
+                    raise AppError(403, '代理来源尚未正确配置，不能使用工号自动接入')
+                if getattr(self, '_direct_peer_ip', source) in ('127.0.0.1', '::1'):
+                    try:
+                        normalized = str(ipaddress.ip_address(forwarded.split(',', 1)[0].strip()))
+                    except ValueError:
+                        raise AppError(403, '无效代理来源')
+                    if normalized != source:
+                        raise AppError(403, '代理来源未通过校验')
+            settings = list(conn.execute('SELECT * FROM ai_audit_enrollment WHERE enabled=1'))
+            allowed = {r['org_id'] for r in settings if trusted_source(source, json.loads(r['networks_json']))}
+            if not allowed:
+                raise AppError(403, '来源不在团队工号自动接入范围内')
+            users = conn.execute('SELECT * FROM users WHERE lower(employee_id)=? OR lower(username)=?', (username, username)).fetchall()
+            if len(users) != 1 or not users[0]['active'] or users[0]['org_unit_id'] not in allowed:
+                raise AppError(403, '工号未匹配到当前可信团队的唯一有效账号')
+            user = dict(users[0])
+            self.require_module(user, 'ai-audit', 'create')
+            existing_proof = conn.execute('SELECT user_id,org_id FROM ai_audit_clients WHERE token_hash=?', (digest,)).fetchone()
+            if existing_proof and (existing_proof['user_id'] != user['id'] or existing_proof['org_id'] != user['org_unit_id']):
+                raise AppError(403, '设备所属账号或团队已变化，请联系管理员')
+            prior = conn.execute('SELECT * FROM ai_audit_clients WHERE user_id=? AND org_id=? AND device_key=?', (user['id'], user['org_unit_id'], device)).fetchone()
+            if prior and (prior['revoked_at'] or not secrets.compare_digest(prior['token_hash'], digest)):
+                raise AppError(403, '设备已撤销或登记信息不匹配，请联系管理员')
+            expires = (dt.datetime.now() + dt.timedelta(days=90)).replace(microsecond=0).isoformat()
+            if not prior:
+                count = conn.execute('SELECT COUNT(*) FROM ai_audit_clients WHERE user_id=? AND revoked_at IS NULL AND expires_at>?', (user['id'], now_iso())).fetchone()[0]
+                if count >= 10:
+                    raise AppError(409, '有效设备已达上限，请管理员清理旧设备')
+                key = conn.execute('INSERT INTO ai_audit_clients(label,user_id,org_id,token_hash,created_at,expires_at,os_username,device_key) VALUES(?,?,?,?,?,?,?,?)',
+                                   (label, user['id'], user['org_unit_id'], digest, now_iso(), expires, username, device)).lastrowid
+                write_audit(conn, user, 'ai_audit.auto_enroll', 'ai_audit_client', key, '工号自动登记设备', {'os_username': username}, source)
+            else:
+                key = prior['id']
+                conn.execute('UPDATE ai_audit_clients SET expires_at=? WHERE id=?', (expires, key))
+            return {'ok': True, 'id': key, 'member_id': str(user['id']), 'org_id': user['org_unit_id'], 'os_username': username, 'expires_at': expires}

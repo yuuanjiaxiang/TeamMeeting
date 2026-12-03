@@ -216,3 +216,7 @@ python scripts\db_snapshot.py `
 ## AI 工程 v0.3 增量迁移
 
 `ai_audit_templates` 保存org_id/task_type/version唯一的团队出口模板及创建人、时间，历史版本不可覆盖。每次执行的policy_json保留创建时快照。`ai_audit_clients.health_json` 通过ensure_column幂等添加，保存最近心跳声明，不含凭证。执行state_json增量保存首次检查/尝试次数/检查时间及能力快照序号，规则或Skills变更后旧检查不能通过出口。仍保留不可变事件及序号；迁移不删除历史数据。
+
+### 工号自动接入
+
+新增 ai_audit_enrollment（org_id唯一、enabled、networks_json、updated_at），默认关闭；ai_audit_clients 幂等新增 os_username/device_key，自动设备在(user_id,org_id,device_key)上唯一。凭证仍只存token_hash。来源设置和自动登记均写审计日志，不包含设备证明。

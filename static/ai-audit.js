@@ -68,8 +68,14 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
       <h3>事件时间线</h3><div class="audit-events">${data.events.map(e => `<article><strong>${esc(e.type)}</strong><small>${esc(e.time)} · #${e.local_sequence} · ${esc(e.evidence)}</small><details><summary>事件摘要</summary><pre>${esc(JSON.stringify(e.data, null, 2))}</pre></details></article>`).join('')}</div>${data.next_before ? `<button data-before="${data.next_before}" data-run-page="${r.id}" class="secondary">更早的事件</button>` : ''}`);
   }
   async function clients() {
-    const captured = context(), data = await api('/api/ai-audit/clients'); if (captured !== context()) return;
-    dialog('接入插件 · 下载并导入一个配置文件', `<ol><li>安装仓库 plugins/dsh-team-audit 的 v0.3.0 插件。</li><li>下载下方接入文件，双击插件目录的 import-connection.cmd，选择文件和允许采集的工程目录。</li><li>重启 DSH，开始工作。普通会话自动绑定；可调用 audit_status 检查采集。</li></ol><p class="audit-note">接入文件含个人凭证，请勿共享或提交 Git。无需设置环境变量；Windows 导入器需要可用的 Node.js 24+。</p>${canOperate('ai-audit', 'create') ? `<form data-form="client">${field('客户端名称', 'label')}<label>默认任务类型<select name="task_type">${Object.entries(types).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">内网自签名证书：仅对采集上报跳过证书校验</label><button>生成接入文件</button></form>` : ''}<div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>有效期 ${esc(c.expires_at)} · 最近连接 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '已撤销' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
+    const captured = context(), ticket = generation;
+    const [data, settings] = await Promise.all([api('/api/ai-audit/clients'), state.user?.role === 'admin' ? api('/api/ai-audit/enrollment-settings') : Promise.resolve(null)]);
+    if (captured !== context() || ticket !== generation) return;
+    dialog('插件接入 · Windows 工号自动关联', `<ol><li>安装 v0.3.1，双击插件的 auto-connect.cmd，选择允许采集的工程。</li><li>重启 DSH，自动读取 USERNAME（如 y00015916），匹配系统工号或登录账号。</li><li>无需个人领取凭证；调用 audit_status 可查看实际关联账号与连接状态。</li></ol><p class="audit-note">默认服务地址为 https://rs.sicarrier.com；其他部署可下载下面的无凭证团队配置，再用 import-connection.cmd 导入。只读取登录名，不扫描其他环境变量。</p>
+      <form data-form="auto-client"><label>默认任务类型<select name="task_type">${Object.entries(types).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">内网自签名证书：仅对采集上报跳过证书校验</label><button>下载团队接入配置（不含个人凭证）</button></form>
+      ${settings ? `<details><summary>团队工号接入设置（管理员配置一次）</summary><p class="audit-note">USERNAME 是客户端声明，可被本机修改。仅向可信网络开放此采集入口，不授予系统登录或读取权限。使用反向代理时须正确传递真实来源，沿用现有可信代理配置。</p><form data-form="enrollment-settings"><input type="hidden" name="version" value="${esc(settings.version)}"><label class="audit-check"><input type="checkbox" name="enabled" ${settings.enabled ? 'checked' : ''}>启用本团队工号自动接入</label><label>允许来源 IP / CIDR，每行一个<textarea name="networks" maxlength="2000" placeholder="填写实际客户端来源网段">${esc(settings.networks.join('\n'))}</textarea></label><button class="secondary">保存接入范围</button></form></details>` : ''}
+      <details><summary>兼容旧版：手动凭证接入</summary><p class="audit-note">仅用于旧客户端或不支持工号接入的部署。已有待传数据时先使用原凭证补传，再切换接入方式。</p>${canOperate('ai-audit', 'create') ? `<form data-form="client">${field('客户端名称', 'label')}<label>默认任务类型<select name="task_type">${Object.entries(types).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">自签名证书</label><button>生成旧版接入文件</button></form>` : ''}</details>
+      <div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>${c.os_username ? '系统登录名 '+esc(c.os_username)+' · ' : ''}有效期 ${esc(c.expires_at)} · 最近连接 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '已撤销' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
   }
   async function templateList() {
     const captured = context(), data = await api('/api/ai-audit/templates'); if (captured !== context()) return;
@@ -114,6 +120,15 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
     try {
       if (form.dataset.form === 'filters') { days = Number(data.days); taskType = data.task_type; return await load(); }
       if (form.dataset.form === 'search') { keyword = data.q; status = data.status; page = 1; return await load(); }
+      if (form.dataset.form === 'auto-client') {
+        const config = { schema_version: 1, endpoint: location.origin + '/api/ai-audit', identityMode: 'os-user', autoBind: true, taskType: data.task_type, tlsRejectUnauthorized: data.skip_tls !== 'on' };
+        download('teammeeting-connection.json', JSON.stringify(config, null, 2), 'application/json');
+        toast('团队配置已下载，无需个人凭证'); return;
+      }
+      if (form.dataset.form === 'enrollment-settings') {
+        await send('enrollment-settings', 'POST', { version: data.version, enabled: data.enabled === 'on', networks: data.networks.split(/\r?\n/).map(s => s.trim()).filter(Boolean) });
+        if(captured !== context())return; toast('已保存团队接入范围'); return await clients();
+      }
       if (form.dataset.form === 'client') {
         const c = await send('clients', 'POST', { label: data.label }); if (captured !== context()) return;
         dialog('导入接入文件', '<p>文件含个人凭证，仅供本客户端使用。下载后双击插件目录 import-connection.cmd 导入，选择允许采集的工程，重启 DSH。</p><button data-audit="download-connection">下载接入文件</button>');
