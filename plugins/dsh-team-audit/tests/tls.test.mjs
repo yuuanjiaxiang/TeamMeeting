@@ -62,7 +62,7 @@ test('TLS opt-out preserves events without accepted_ids or on HTTP refusal',asyn
   status=200;await assert.rejects(store.flush(),/Invalid acknowledgement/);
   assert.equal(readdirSync(store.pending).length,1);
 });
-test('TLS configuration accepts a boolean or scoped environment opt-out; raw config wins',()=>{
+test('TLS configuration accepts only boolean configuration and ignores old environment opt-out',()=>{
   const old=process.env.DSH_AUDIT_TLS_REJECT_UNAUTHORIZED;
   const dir=mkdtempSync(join(tmpdir(),'audit-tls-config-'));
   const base={cacheDir:dir,workspaceRoot:dir};
@@ -70,7 +70,8 @@ test('TLS configuration accepts a boolean or scoped environment opt-out; raw con
     delete process.env.DSH_AUDIT_TLS_REJECT_UNAUTHORIZED;
     assert.equal(options(base).tlsRejectUnauthorized,true);
     process.env.DSH_AUDIT_TLS_REJECT_UNAUTHORIZED='0';
-    assert.equal(options(base).tlsRejectUnauthorized,false);
+    assert.equal(options(base).tlsRejectUnauthorized,true);
+    assert.equal(options({...base,tlsRejectUnauthorized:false}).tlsRejectUnauthorized,false);
     assert.equal(options({...base,tlsRejectUnauthorized:true}).tlsRejectUnauthorized,true);
     assert.throws(()=>options({...base,tlsRejectUnauthorized:'false'}),/must be boolean/);
   }finally{

@@ -25,9 +25,12 @@ def main():
             api = lambda path, method='GET', data=None, expected=200, who=admin: request_json(who, base + '/api/ai-audit/' + path, method, data, expected)
             api('runs', expected=401, who=build_opener())
             api('runs', expected=403, who=user)
-            client = api('clients', 'POST', {'label': 'test-client'})
+            with app.connect() as conn:conn.execute("UPDATE users SET employee_id='test-admin' WHERE username='admin'")
+            registration=build_opener();registration.addheaders=[('X-Team-Audit-Protocol','2')]
+            client = api('api/enroll','POST',{'employee_id':'test-admin','device_id':'device','device_token':'c'*64,'label':'test device'},who=registration)
+            client['token']='c'*64
             collector = build_opener()
-            collector.addheaders = [('Authorization', 'Bearer ' + client['token'])]
+            collector.addheaders = [('X-Team-Audit-Protocol','2'),('Authorization', 'Bearer ' + client['token'])]
             def event(seq, kind, data, proof='tool'):
                 return dict(schema_version=1, event_id=f'e{seq}', client_id='device', member_id=client['member_id'], task_id='EH-1', run_id='run-1', time='2026-11-30T10:00:00Z', local_sequence=seq, type=kind, evidence=proof, data=data)
             def ingest(events, expected=200):

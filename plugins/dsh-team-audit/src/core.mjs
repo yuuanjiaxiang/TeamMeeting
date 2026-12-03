@@ -22,22 +22,22 @@ export function validateEvent(e) {
 export function options(raw={}) {
   const saved=readConnection(raw.connectionFile);
   const c = {
-    cacheDir: resolve(raw.cacheDir || process.env.DSH_AUDIT_CACHE || join(homedir(),'.dsh-team-audit')),
-    endpoint: raw.endpoint ?? saved.endpoint ?? process.env.DSH_AUDIT_ENDPOINT ?? '',
-    token: saved.token || process.env.DSH_AUDIT_TOKEN || '',
-    tlsRejectUnauthorized: raw.tlsRejectUnauthorized ?? saved.tlsRejectUnauthorized ?? (process.env.DSH_AUDIT_TLS_REJECT_UNAUTHORIZED !== '0'),
-    memberId: raw.memberId || String(saved.memberId || process.env.DSH_AUDIT_MEMBER || 'unassigned'),
-    clientId: raw.clientId || process.env.DSH_AUDIT_CLIENT || '',
-    workspaceRoot: realpathSync(resolve(raw.workspaceRoot || saved.workspaceRoot || process.env.DSH_AUDIT_WORKSPACE || process.cwd())),
+    cacheDir: resolve(raw.cacheDir || process.env.DSH_AUDIT_CACHE || join(homedir(),'.dsh-team-audit-v4')),
+    endpoint: raw.endpoint ?? saved.endpoint ?? '',
+    token: '',
+    tlsRejectUnauthorized: raw.tlsRejectUnauthorized ?? saved.tlsRejectUnauthorized ?? true,
+    memberId: 'unassigned',
+    clientId: raw.clientId || '',
+    workspaceRoot: realpathSync(resolve(raw.workspaceRoot || saved.workspaceRoot || process.cwd())),
     rulesFiles: raw.rulesFiles || saved.rulesFiles || ['AGENTS.md'],
     skillsFiles: raw.skillsFiles || saved.skillsFiles || [],
     flushIntervalMs: raw.flushIntervalMs ?? 10000,
     autoBind: raw.autoBind ?? saved.autoBind ?? false,
     taskType: raw.taskType ?? saved.taskType ?? 'software',
-    identityMode: raw.identityMode ?? saved.identityMode ?? 'token',
+    identityMode: 'os-user',
   };
   if (!Array.isArray(c.rulesFiles)||!Array.isArray(c.skillsFiles)||!Number.isInteger(c.flushIntervalMs)||c.flushIntervalMs<1000) throw Error('Invalid configuration');
-  if(!['token','os-user'].includes(c.identityMode))throw Error('Invalid identity mode');
+  if(raw.identityMode&&raw.identityMode!=='os-user')throw Error('Manual identity is not supported');
   if (typeof c.autoBind !== 'boolean'||!['software','document','diagnosis'].includes(c.taskType))throw Error('Invalid automatic collection settings');
   if (typeof c.tlsRejectUnauthorized !== 'boolean') throw Error('tlsRejectUnauthorized must be boolean');
   if (c.endpoint) { const u=new URL(c.endpoint); if(!['http:','https:'].includes(u.protocol)||u.username||u.password) throw Error('Invalid endpoint'); }
@@ -48,7 +48,7 @@ export function options(raw={}) {
     c.osUsername=osUsername();c.token='';c.memberId='unassigned';
     try{
       const d=JSON.parse(readFileSync(join(c.cacheDir,'auto-device.json'),'utf8'));
-      if(d.username===c.osUsername&&d.endpoint===c.endpoint&&d.device_id===c.clientId&&/^\d+$/.test(String(d.memberId))){c.token=d.token;c.memberId=String(d.memberId);c.identityExpiresAt=d.expires_at;}
+      if(d.protocol_version===2&&d.username===c.osUsername&&d.endpoint===c.endpoint&&d.device_id===c.clientId&&/^\d+$/.test(String(d.memberId))){c.token=d.token;c.memberId=String(d.memberId);c.identityExpiresAt=d.expires_at;}
     }catch{}
   }
   return c;
@@ -86,7 +86,7 @@ export function uploadErrorSummary(error) {
 export async function postCollector(config,path,payload) {
   if(!config.endpoint)throw Error('Collector endpoint missing');
   const url=config.endpoint.replace(/\/$/,'')+path;
-  const headers={'Content-Type':'application/json',...(config.token?{Authorization:'Bearer '+config.token}:{})};
+  const headers={'Content-Type':'application/json','X-Team-Audit-Protocol':'2',...(config.token?{Authorization:'Bearer '+config.token}:{})};
   const body=JSON.stringify(payload);
   const r=config.tlsRejectUnauthorized===false&&new URL(url).protocol==='https:'
     ? await postWithoutCertificateCheck(url,headers,body)

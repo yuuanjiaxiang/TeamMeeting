@@ -20,7 +20,7 @@ test('OS registration persists a write credential, reuses proof, and does not su
   const server=createServer(async(req,res)=>{
     assert.equal(req.url,'/api/ai-audit/api/enroll');assert.equal(req.headers.authorization,undefined);
     const chunks=[];for await(const c of req)chunks.push(c);const value=JSON.parse(Buffer.concat(chunks));requests.push(value);
-    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,member_id:'42',os_username:'y00015916',expires_at:'2027-01-01T00:00:00'}));
+    res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true,member_id:'42',employee_id:'y00015916',expires_at:'2027-01-01T00:00:00'}));
   });server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));
   const config=options({cacheDir:dir,workspaceRoot:dir});config.endpoint='http://127.0.0.1:'+server.address().port+'/api/ai-audit';config.identityMode='os-user';config.osUsername='y00015916';config.token='';
   await enroll(config);assert.equal(config.memberId,'42');assert.match(config.token,/^[a-f0-9]{64}$/);
@@ -32,7 +32,7 @@ test('OS registration persists a write credential, reuses proof, and does not su
 });
 test('shared team connection requires no token/member ID and preserves the selected workspace',t=>{
   const dir=fixture(t),file=join(dir,'team.json');
-  writeFileSync(file,JSON.stringify({schema_version:1,endpoint:'https://example.invalid/api/ai-audit',identityMode:'os-user',autoBind:true,workspaceRoot:dir}));
+  writeFileSync(file,JSON.stringify({schema_version:2,endpoint:'https://example.invalid/api/ai-audit',identityMode:'os-user',autoBind:true,workspaceRoot:dir}));
   const config=options({connectionFile:file,cacheDir:join(dir,'cache')});
   assert.equal(config.identityMode,'os-user');assert.equal(config.memberId,'unassigned');assert.equal(config.token,'');assert.equal(config.autoBind,true);
 });
@@ -41,7 +41,7 @@ test('first active session is bound after asynchronous OS registration without u
   const server=createServer(async(req,res)=>{
     const chunks=[];for await(const c of req)chunks.push(c);const body=JSON.parse(Buffer.concat(chunks));
     res.setHeader('Content-Type','application/json');
-    if(req.url.endsWith('/enroll'))res.end(JSON.stringify({ok:true,os_username:body.username,member_id:'42'}));
+    if(req.url.endsWith('/enroll'))res.end(JSON.stringify({ok:true,employee_id:body.employee_id,member_id:'42'}));
     else if(req.url.endsWith('/events')){events.push(...body.events);res.end(JSON.stringify({accepted_ids:body.events.map(e=>e.event_id)}));}
     else res.end(JSON.stringify({ok:true,member_id:'42'}));
   });server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise(r=>server.close(r)));

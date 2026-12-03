@@ -268,9 +268,11 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 - `GET /api/ai-audit/ab?evaluation_id=...&left=A&right=B`：固定条件等量配对、排除原因和逐题结果。
 - `GET /api/ai-audit/templates`、`POST /api/ai-audit/templates`：读取三类模板；管理员提交task_type、version、suite_version、case_ids、required_checks，乐观并发保护，历史快照不回写。
 - `GET /api/ai-audit/health`：按现有账号/团队范围读取客户端状态，不返回凭证哈希。
-- `POST /api/ai-audit/api/heartbeat`：Bearer写入凭证提交pending、version、last_error，验证成员组织与权限，返回ok/member_id。
+- `POST /api/ai-audit/api/heartbeat`：Bearer写入凭证提交pending、version、last_error，验证工号、成员状态、组织与设备，返回ok/member_id。
 - task.started支持task_type（software/document/diagnosis）；run响应新增exit_status，独立于历史人工评审。全部读取沿用既有精确团队及本人/管理员权限。
 
-### 工号自动接入 v0.3.1
+### 工号自动接入 v0.4
 
-`POST /api/ai-audit/api/enroll` 在显式启用的可信来源网段接收 username、device_id、device_token、label；设备自行生成随机写入证明。匹配唯一有效工号/账号及现有模块权限，返回 member_id/org_id/os_username/expires_at，不返回用户登录态或读取权限。登记幂等、拒绝已撤销设备及不同证明重绑。`GET/POST /api/ai-audit/enrollment-settings` 为当前团队管理员配置 enabled/networks/version，默认关闭，有乐观并发保护。手动凭证接口保持兼容。
+采集的 enroll/events/heartbeat 请求均须 `X-Team-Audit-Protocol: 2`，缺失或旧版返回426。`POST /api/ai-audit/api/enroll` 接收 employee_id、device_id、device_token、label，匹配唯一有效非访客成员的 employee_id，不匹配 username，不做网段校验，不要求模块创建权限。返回 member_id/org_id/employee_id/expires_at/source_ip/ip_source，不授予登录态或读取权限。设备自行生成随机写入证明，服务端存哈希，登记幂等且拒绝已撤销设备和不同证明重绑。
+
+删除 enrollment-settings GET/POST 与 clients POST 手动签发接口；clients GET/DELETE 保留现有本人/组织/操作权限。旧凭证即使带新版头也不能上报。health 返回 first_ip/last_ip/ip_source/employee_id，clients 返回首次/最近 IP，run 详情各事件附 source_ip/ip_source；IP 来自服务端已处理的可信代理上下文，否则为对端 IP，不接受事件正文指定 IP。

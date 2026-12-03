@@ -1,3 +1,4 @@
+import {collectorFixture,waitIdentity} from './collector-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync,rmSync } from 'node:fs';
@@ -11,9 +12,11 @@ test('real Cordis loads Standard Schema plugin and removes listeners on dispose'
   const dir=mkdtempSync(join(tmpdir(),'dsh-cordis-test-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const ctx=new Context(),registry=new Map();
   ctx.provide('tools',{register(def){registry.set(def.name,def);}});ctx.provide('sessions',{});
-  const config={cacheDir:join(dir,'cache'),workspaceRoot:dir,memberId:'test',clientId:'test'};
+  const endpoint=await collectorFixture(t);
+  const config={endpoint,cacheDir:join(dir,'cache'),workspaceRoot:dir,memberId:'test',clientId:'test'};
   const fiber=ctx.plugin(plugin,config);await fiber.await();assert.equal(registry.size,4);
   const exec={agent:{session:{id:'session-test'}},name:'shell',callId:'c1'};
+  await waitIdentity(registry,exec.agent.session);
   await registry.get('audit_task_start').execute({task_id:'TEST',title:'Runtime'},exec);
   ctx.emit('tools/result',exec,{isError:false,content:[]});const store=new Store(options(config));
   const {readdirSync}=await import('node:fs');assert.equal(readdirSync(store.pending).length,2);

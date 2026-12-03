@@ -24,9 +24,10 @@ export function testSummary(report) {
 }
 export async function main(argv=process.argv.slice(2)) {
   const split=argv.indexOf('--');if(split<0)throw Error('Usage: --session ID --kind build|deploy|test [--report report.json] -- program args');
-  const flags={};for(let i=0;i<split;i+=2){if(!['--session','--kind','--report'].includes(argv[i])||!argv[i+1])throw Error('Invalid option');flags[argv[i].slice(2)]=argv[i+1];}
+  const flags={};for(let i=0;i<split;i+=2){if(!['--session','--kind','--report','--connection'].includes(argv[i])||!argv[i+1])throw Error('Invalid option');flags[argv[i].slice(2)]=argv[i+1];}
   if(!['build','deploy','test'].includes(flags.kind))throw Error('Invalid kind');
-  const config=options(),store=new Store(config),b=store.get(flags.session);if(!b)throw Error('Unknown session; call audit_task_start first');
+  const config=options(flags.connection?{connectionFile:flags.connection}:{}),store=new Store(config),b=store.get(flags.session);if(!b)throw Error('Unknown session; call audit_task_start first');
+  if(config.memberId==='unassigned'||!config.token)throw Error('Employee identity is not registered for this configuration; use auto-connect first');
   const [command,...args]=argv.slice(split+1);if(!command)throw Error('Missing command');
   const before=snapshot(config.workspaceRoot), start=Date.now();
   store.emit(b,'candidate.snapshot',before);

@@ -34,7 +34,7 @@ Use these references conditionally:
 - Preserve immutable event IDs, atomic batches and sequence-based projections. Changed candidates, checks, policies or capability snapshots invalidate approval. Reject aggregate-only reports at the acceptance gate.
 - Do not claim client reports are cryptographically independent evidence or compare capability improvements across mismatched baselines/model/environment/test sets.
 - Preserve versioned team exit templates and automatic evidence exits; keep manual review optional. Keep trends bounded/scoped and unknown evidence separate from failure; block A/B claims on mismatched controls or mixed versions. Keep one-file onboarding scoped to an explicitly chosen workspace; never expose connection tokens or silently discard pending events.
-- Treat OS usernames as claims, not authentication. Keep OS enrollment opt-in for explicitly trusted networks, exact existing accounts and existing module ACLs; never grant login/read access, rebind revoked devices, rewrite queued identities or auto-create users. Run `scripts/ai_audit_identity_test.py` for this path.
+- Treat OS usernames as claims, not authentication. Use environment employee claims matched only to existing employee_id, without network admission or manual enrollment approvals; keep existing UI module ACLs and log server-observed device/event IPs; reject old collector protocols and manual credentials; never grant login/read access, rebind revoked devices, rewrite queued identities or auto-create users. Run `scripts/ai_audit_identity_test.py` for this path.
 - Run `scripts/ai_audit_v3_test.py`, `scripts/ai_audit_smoke_test.py` and plugin Node tests from the plugin directory. Report skipped Cordis/remote integration tests honestly.
 
 ### Product and UI

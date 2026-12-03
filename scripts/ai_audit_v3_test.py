@@ -24,13 +24,16 @@ def main():
         def api(path, method='GET', body=None, expected=200, who=None):
             return request_json(who or admin, base+path, method, body, expected)
         try:
-            c = api('clients', 'POST', {'label':'v3-device'})
-            collector = build_opener(); collector.addheaders=[('Authorization','Bearer '+c['token'])]
+            with app.connect() as conn:conn.execute("UPDATE users SET employee_id='test-admin' WHERE username='admin'")
+            registration=build_opener();registration.addheaders=[('X-Team-Audit-Protocol','2')]
+            c = api('api/enroll','POST',{'employee_id':'test-admin','device_id':'device','device_token':'c'*64,'label':'test device'},who=registration)
+            c['token']='c'*64
+            collector = build_opener(); collector.addheaders=[('X-Team-Audit-Protocol','2'),('Authorization','Bearer '+c['token'])]
             api('api/heartbeat', 'POST', {'pending':3, 'version':'0.3.0', 'last_error':''}, who=collector)
             assert api('health')['clients'][0]['health']['pending']==3
             assert 'token_hash' not in json.dumps(api('health'))
             api('api/heartbeat', 'POST', {'pending':-1}, 400, collector)
-            api('api/heartbeat', 'POST', {'pending':1}, 401, build_opener())
+            api('api/heartbeat', 'POST', {'pending':1}, 426, build_opener())
             assert api('templates')['templates'][1]['required_checks']==['test']
             policy=dict(task_type='document',version=0,suite_version='doc-v1',case_ids=['DOC-1'],required_checks=['test'])
             api('templates','POST',policy)

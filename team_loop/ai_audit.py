@@ -45,9 +45,11 @@ def init_schema(conn):
     ensure_column(conn, 'ai_audit_clients', 'os_username', 'TEXT')
     ensure_column(conn, 'ai_audit_clients', 'device_key', 'TEXT')
     conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS ai_audit_device ON ai_audit_clients(user_id,org_id,device_key) WHERE device_key IS NOT NULL')
-    conn.execute('''CREATE TABLE IF NOT EXISTS ai_audit_enrollment (
-        org_id INTEGER PRIMARY KEY REFERENCES org_units(id), enabled INTEGER NOT NULL DEFAULT 0,
-        networks_json TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL)''')
+    for column in ('first_ip', 'last_ip', 'ip_source'):
+        ensure_column(conn, 'ai_audit_clients', column, "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, 'ai_audit_clients', 'protocol_version', 'INTEGER NOT NULL DEFAULT 1')
+    ensure_column(conn, 'ai_audit_events', 'source_ip', "TEXT NOT NULL DEFAULT ''")
+    ensure_column(conn, 'ai_audit_events', 'ip_source', "TEXT NOT NULL DEFAULT ''")
     conn.execute('''CREATE TABLE IF NOT EXISTS ai_audit_templates (
         id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES org_units(id),
         task_type TEXT NOT NULL, version INTEGER NOT NULL, policy_json TEXT NOT NULL,

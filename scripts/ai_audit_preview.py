@@ -25,9 +25,12 @@ def main():
         thread.start()
         base = f'http://127.0.0.1:{args.port}'
         admin = login(base, 'admin', 'admin123')
-        client = request_json(admin, base+'/api/ai-audit/clients', 'POST', {'label':'Disposable preview'})
+        with app.connect() as conn:conn.execute("UPDATE users SET employee_id='preview-admin' WHERE username='admin'")
+        registration=build_opener();registration.addheaders=[('X-Team-Audit-Protocol','2')]
+        client = request_json(registration,base+'/api/ai-audit/api/enroll','POST',{'employee_id':'preview-admin','device_id':'preview','device_token':'d'*64,'label':'Disposable preview'})
+        client['token']='d'*64
         collector = build_opener()
-        collector.addheaders = [('Authorization', 'Bearer '+client['token'])]
+        collector.addheaders = [('X-Team-Audit-Protocol','2'),('Authorization', 'Bearer '+client['token'])]
         seq = 0
         for run, variant in [('demo-old','v1'),('demo-new','v2')]:
             events = []

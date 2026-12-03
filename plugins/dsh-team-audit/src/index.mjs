@@ -13,7 +13,7 @@ export function apply(ctx,raw={}) {
   let writeError=false;
   const safe=fn=>{try{return fn();}catch{if(!writeError){console.warn('[team-audit] local collection failed; check cache directory');writeError=true;}return undefined;}};
   const snapshots=new Map(),awaitingIdentity=new Map();
-  let lastUploadError='',lastHeartbeat=0,identityChecked=config.identityMode!=='os-user',ticking=false;
+  let lastUploadError='',lastHeartbeat=0,identityChecked=false,ticking=false;
   const capture=(b,force=false)=>{
     const previous=snapshots.get(b.run_id);
     if(!force&&previous&&Date.now()-previous.time<10000)return previous.value;
@@ -85,7 +85,7 @@ export function apply(ctx,raw={}) {
     }
     if(config.endpoint&&config.token&&Date.now()-lastHeartbeat>=60000){
       lastHeartbeat=Date.now();
-      try{await postCollector(config,'/api/heartbeat',{pending:readdirSync(store.pending).filter(n=>n.endsWith('.json')).length,version:'0.3.1',last_error:lastUploadError});}
+      try{await postCollector(config,'/api/heartbeat',{pending:readdirSync(store.pending).filter(n=>n.endsWith('.json')).length,version:'0.4.0',last_error:lastUploadError});}
       catch(error){const reason=uploadErrorSummary(error);if(reason!==lastUploadError)console.warn('[team-audit] connection check failed: '+reason);lastUploadError=reason;}
     }
     ticking=false;

@@ -6,7 +6,7 @@ const types = { software: '软件开发', document: '文档修改', diagnosis: '
 export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }) {
   const root = document.getElementById('ai-audit');
   let tab = 'overview', page = 1, keyword = '', status = '', days = 7, taskType = '', scope = '', current = null, generation = 0;
-  let proposals = [], templates = [], connectionExport = null;
+  let proposals = [], templates = [];
   const context = () => `${state.user?.id}|${state.organization?.selected?.id}`;
   const send = (path, method, data) => api(`/api/ai-audit/${path}`, { method, body: JSON.stringify(data) });
   const badge = r => `<span class="audit-badge ${r.exit_status === 'passed' ? 'accepted' : 'pending'}">${r.exit_status === 'passed' ? '出口通过' : '证据待补齐'}</span>`;
@@ -14,10 +14,10 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
   const duration = n => n == null ? '—' : `${(n / 60000).toFixed(1)} 分钟`;
   const field = (label, name, value = '', area = false) => `<label>${label}${area ? `<textarea name="${name}" required maxlength="2000">${esc(value)}</textarea>` : `<input name="${name}" required maxlength="200" value="${esc(value)}">`}</label>`;
   function dialog(title, content) {
-    root.querySelector('dialog')?.remove(); connectionExport = null;
+    root.querySelector('dialog')?.remove();
     const el = document.createElement('dialog'); el.className = 'audit-dialog';
     el.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="secondary" data-audit="close" aria-label="关闭">×</button></header><div class="audit-dialog-body">${content}</div>`;
-    root.append(el); el.addEventListener('close', () => { connectionExport = null; el.remove(); }); el.showModal();
+    root.append(el); el.addEventListener('close', () => { el.remove(); }); el.showModal();
   }
   function download(name, text, type = 'text/plain') {
     const url = URL.createObjectURL(new Blob([text], { type }));
@@ -45,7 +45,7 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
     return `<h3>固定条件，验证流程 / Skills 是否改善</h3><p class="audit-note">在客户端以相同问题、代码基线、模型、环境、测试集及数据分组运行 A/B，填写相同 evaluation_id 和 case_id，variant 分别填 A/B。每组使用新会话重复运行，并声明规则 / Skills 版本。此处汇总已执行结果，不会远程启动命令。</p><form data-form="ab" class="audit-ab-form">${field('评测编号 evaluation_id', 'evaluation_id')}${field('旧方案 variant', 'left', 'A')}${field('新方案 variant', 'right', 'B')}<button>对照结果</button></form><div id="audit-ab-result"></div>`;
   }
   function health(data) {
-    return `<h3>采集状态</h3><p class="audit-note">心跳约每分钟上报。离线时服务器不知道最新积压数，请在 DSH 调用 audit_status 查看本地状态。数量为客户端声明。</p><div class="audit-table-wrap"><table><thead><tr><th>客户端 / 成员</th><th>连接状态</th><th>最近心跳</th><th>待上传</th><th>版本 / 最近错误</th></tr></thead><tbody>${data.clients.map(c => { const online = c.last_seen && Date.now() - new Date(c.last_seen).getTime() < 180000; return `<tr><td>${esc(c.label)}<small>${esc(c.display_name)}</small></td><td>${c.revoked_at ? '已撤销' : new Date(c.expires_at) < new Date() ? '已过期' : online ? '近期在线' : '离线或未接入'}</td><td>${esc(c.last_seen || '尚未连接')}</td><td>${c.health.pending ?? '未知'}</td><td>${esc(c.health.version || '未采集')}<small>${esc(c.health.last_error || '无已上报错误')}</small></td></tr>`; }).join('') || '<tr><td colspan="5" class="audit-empty">尚无客户端</td></tr>'}</tbody></table></div>`;
+    return `<h3>采集状态</h3><p class="audit-note">心跳约每分钟上报。离线时服务器不知道最新积压数，请在 DSH 调用 audit_status 查看本地状态。数量为客户端声明。</p><div class="audit-table-wrap"><table><thead><tr><th>客户端 / 成员</th><th>连接状态</th><th>最近心跳 / IP</th><th>待上传</th><th>版本 / 最近错误</th></tr></thead><tbody>${data.clients.map(c => { const online = c.last_seen && Date.now() - new Date(c.last_seen).getTime() < 180000; return `<tr><td>${esc(c.label)}<small>${esc(c.display_name)}</small></td><td>${c.revoked_at ? '已撤销' : new Date(c.expires_at) < new Date() ? '已过期' : online ? '近期在线' : '离线或未接入'}</td><td>${esc(c.last_seen || '尚未连接')}<small>${esc(c.last_ip || 'IP 未记录')} · ${c.ip_source === 'trusted_proxy' ? '可信代理转发' : '直连来源'}</small></td><td>${c.health.pending ?? '未知'}</td><td>${esc(c.health.version || '未采集')}<small>${esc(c.health.last_error || '无已上报错误')}</small></td></tr>`; }).join('') || '<tr><td colspan="5" class="audit-empty">尚无客户端</td></tr>'}</tbody></table></div>`;
   }
   async function load() {
     const captured = context();
@@ -65,17 +65,15 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
       ${state.user?.role === 'admin' ? '<details><summary>特殊任务人工复核（可选）</summary><p>不影响自动出口统计；只在确有业务需要时使用。</p><button data-audit="policy" class="secondary">单独设置本次出口</button><button data-audit="review" class="secondary">人工复核</button></details>' : ''}
       ${r.review ? `<p>历史人工意见：${esc(statuses[r.status] || r.status)} · ${esc(r.review.note)}</p>` : ''}
       <h3>实际验证报告</h3>${Object.entries(s.checks || {}).map(([k, c]) => `<details><summary>${kinds[k]} · ${esc(c.result || '未确定')}</summary><pre>${esc(JSON.stringify(c, null, 2))}</pre></details>`).join('') || '<p>暂无验证报告</p>'}
-      <h3>事件时间线</h3><div class="audit-events">${data.events.map(e => `<article><strong>${esc(e.type)}</strong><small>${esc(e.time)} · #${e.local_sequence} · ${esc(e.evidence)}</small><details><summary>事件摘要</summary><pre>${esc(JSON.stringify(e.data, null, 2))}</pre></details></article>`).join('')}</div>${data.next_before ? `<button data-before="${data.next_before}" data-run-page="${r.id}" class="secondary">更早的事件</button>` : ''}`);
+      <h3>事件时间线</h3><div class="audit-events">${data.events.map(e => `<article><strong>${esc(e.type)}</strong><small>${esc(e.time)} · #${e.local_sequence} · ${esc(e.evidence)} · IP ${esc(e.source_ip || '未记录')}</small><details><summary>事件摘要</summary><pre>${esc(JSON.stringify(e.data, null, 2))}</pre></details></article>`).join('')}</div>${data.next_before ? `<button data-before="${data.next_before}" data-run-page="${r.id}" class="secondary">更早的事件</button>` : ''}`);
   }
   async function clients() {
     const captured = context(), ticket = generation;
-    const [data, settings] = await Promise.all([api('/api/ai-audit/clients'), state.user?.role === 'admin' ? api('/api/ai-audit/enrollment-settings') : Promise.resolve(null)]);
+    const data = await api('/api/ai-audit/clients');
     if (captured !== context() || ticket !== generation) return;
-    dialog('插件接入 · Windows 工号自动关联', `<ol><li>安装 v0.3.1，双击插件的 auto-connect.cmd，选择允许采集的工程。</li><li>重启 DSH，自动读取 USERNAME（如 y00015916），匹配系统工号或登录账号。</li><li>无需个人领取凭证；调用 audit_status 可查看实际关联账号与连接状态。</li></ol><p class="audit-note">默认服务地址为 https://rs.sicarrier.com；其他部署可下载下面的无凭证团队配置，再用 import-connection.cmd 导入。只读取登录名，不扫描其他环境变量。</p>
+    dialog('插件接入 · Windows 工号自动关联', `<ol><li>安装 v0.4.0，双击插件的 auto-connect.cmd，选择允许采集的工程。</li><li>重启 DSH，自动读取 USERNAME（如 y00015916），只匹配系统成员的工号字段。</li><li>无需个人领取凭证；调用 audit_status 可查看实际关联账号与连接状态。</li></ol><p class="audit-note">默认服务地址为 https://rs.sicarrier.com；其他部署可下载下面的无凭证团队配置，再用 import-connection.cmd 导入。读取 USERNAME（Windows）或 USER（Linux/macOS）作为工号，记录接入 IP，不校验网段。工号由客户端声明，不产生系统登录或读取权限。</p>
       <form data-form="auto-client"><label>默认任务类型<select name="task_type">${Object.entries(types).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">内网自签名证书：仅对采集上报跳过证书校验</label><button>下载团队接入配置（不含个人凭证）</button></form>
-      ${settings ? `<details><summary>团队工号接入设置（管理员配置一次）</summary><p class="audit-note">USERNAME 是客户端声明，可被本机修改。仅向可信网络开放此采集入口，不授予系统登录或读取权限。使用反向代理时须正确传递真实来源，沿用现有可信代理配置。</p><form data-form="enrollment-settings"><input type="hidden" name="version" value="${esc(settings.version)}"><label class="audit-check"><input type="checkbox" name="enabled" ${settings.enabled ? 'checked' : ''}>启用本团队工号自动接入</label><label>允许来源 IP / CIDR，每行一个<textarea name="networks" maxlength="2000" placeholder="填写实际客户端来源网段">${esc(settings.networks.join('\n'))}</textarea></label><button class="secondary">保存接入范围</button></form></details>` : ''}
-      <details><summary>兼容旧版：手动凭证接入</summary><p class="audit-note">仅用于旧客户端或不支持工号接入的部署。已有待传数据时先使用原凭证补传，再切换接入方式。</p>${canOperate('ai-audit', 'create') ? `<form data-form="client">${field('客户端名称', 'label')}<label>默认任务类型<select name="task_type">${Object.entries(types).map(([k,v]) => `<option value="${k}">${v}</option>`).join('')}</select></label><label class="audit-check"><input type="checkbox" name="skip_tls">自签名证书</label><button>生成旧版接入文件</button></form>` : ''}</details>
-      <div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>${c.os_username ? '系统登录名 '+esc(c.os_username)+' · ' : ''}有效期 ${esc(c.expires_at)} · 最近连接 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '已撤销' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
+      <div class="audit-clients">${data.clients.map(c => `<article><strong>${esc(c.label)}</strong><small>工号 ${esc(c.os_username)} · 首次 IP ${esc(c.first_ip || '暂无')} · 最近 IP ${esc(c.last_ip || '暂无')} · 有效期 ${esc(c.expires_at)} · 最近连接 ${esc(c.last_seen || '暂无')}</small>${c.revoked_at ? '已撤销' : `<button class="secondary" data-revoke="${c.id}">撤销</button>`}</article>`).join('')}</div>`);
   }
   async function templateList() {
     const captured = context(), data = await api('/api/ai-audit/templates'); if (captured !== context()) return;
@@ -100,7 +98,6 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
       if (b.dataset.revoke) { dialog('撤销接入', `<p>停止该客户端上报，保留历史数据。</p><button data-confirm-revoke="${b.dataset.revoke}">确认撤销</button>`); return; }
       if (b.dataset.confirmRevoke) { await api(`/api/ai-audit/clients/${b.dataset.confirmRevoke}`, { method: 'DELETE' }); return await clients(); }
       const a = b.dataset.audit;
-      if (a === 'download-connection' && connectionExport) return download('teammeeting-connection.json', JSON.stringify(connectionExport, null, 2), 'application/json');
       if (a === 'clients') return await clients();
       if (a === 'templates') return await templateList();
       if (a === 'policy') {
@@ -121,18 +118,9 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
       if (form.dataset.form === 'filters') { days = Number(data.days); taskType = data.task_type; return await load(); }
       if (form.dataset.form === 'search') { keyword = data.q; status = data.status; page = 1; return await load(); }
       if (form.dataset.form === 'auto-client') {
-        const config = { schema_version: 1, endpoint: location.origin + '/api/ai-audit', identityMode: 'os-user', autoBind: true, taskType: data.task_type, tlsRejectUnauthorized: data.skip_tls !== 'on' };
+        const config = { schema_version: 2, endpoint: location.origin + '/api/ai-audit', identityMode: 'os-user', autoBind: true, taskType: data.task_type, tlsRejectUnauthorized: data.skip_tls !== 'on' };
         download('teammeeting-connection.json', JSON.stringify(config, null, 2), 'application/json');
         toast('团队配置已下载，无需个人凭证'); return;
-      }
-      if (form.dataset.form === 'enrollment-settings') {
-        await send('enrollment-settings', 'POST', { version: data.version, enabled: data.enabled === 'on', networks: data.networks.split(/\r?\n/).map(s => s.trim()).filter(Boolean) });
-        if(captured !== context())return; toast('已保存团队接入范围'); return await clients();
-      }
-      if (form.dataset.form === 'client') {
-        const c = await send('clients', 'POST', { label: data.label }); if (captured !== context()) return;
-        dialog('导入接入文件', '<p>文件含个人凭证，仅供本客户端使用。下载后双击插件目录 import-connection.cmd 导入，选择允许采集的工程，重启 DSH。</p><button data-audit="download-connection">下载接入文件</button>');
-        connectionExport = { schema_version: 1, endpoint: location.origin + c.endpoint_path, token: c.token, memberId: c.member_id, autoBind: true, taskType: data.task_type, tlsRejectUnauthorized: data.skip_tls !== 'on' }; return;
       }
       if (form.dataset.form === 'template') {
         await send('templates', 'POST', { task_type: data.task_type, version: Number(data.version), suite_version: data.suite_version, case_ids: data.case_ids.split(/\r?\n/).map(v => v.trim()).filter(Boolean), required_checks: ['test', ...['build', 'deploy'].filter(k => data['check_' + k] === 'on')] });
@@ -150,7 +138,7 @@ export function createAiAudit({ api, state, escapeHtml: esc, toast, canOperate }
     } catch (error) { if (error.name !== 'AbortError') toast(error.message); } finally { b.disabled = false; }
   });
   const observer = new MutationObserver(() => {
-    if (!root.classList.contains('active') || document.getElementById('appView').classList.contains('hidden')) { root.querySelector('dialog')?.close(); current = null; connectionExport = null; generation++; }
+    if (!root.classList.contains('active') || document.getElementById('appView').classList.contains('hidden')) { root.querySelector('dialog')?.close(); current = null; generation++; }
   });
   observer.observe(root, { attributes: true, attributeFilter: ['class'] }); observer.observe(document.getElementById('appView'), { attributes: true, attributeFilter: ['class'] });
   return { load };
