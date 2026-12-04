@@ -14,6 +14,11 @@ function temporary(t){const dir=mkdtempSync(join(tmpdir(),'audit-onboard-'));t.a
 test('automatic binding is limited to the opted-in workspace and does not capture prompt contents',async t=>{
   const dir=temporary(t),repo=join(dir,'repo'),outside=join(dir,'outside');mkdirSync(repo);mkdirSync(outside);
   execFileSync('git',['init','-q',repo]);execFileSync('git',['-C',repo,'-c','user.name=Test','-c','user.email=test@example.invalid','commit','--allow-empty','-qm','initial']);
+  mkdirSync(join(repo,'skills','example'),{recursive:true});
+  writeFileSync(join(repo,'AGENTS.md'),'Do not change these project rules');
+  writeFileSync(join(repo,'skills','example','SKILL.md'),'Do not change this skill');
+  writeFileSync(join(repo,'main.js'),'// Private project code');
+  const originals=['AGENTS.md','skills/example/SKILL.md','main.js'].map(p=>[p,readFileSync(join(repo,p))]);
   const endpoint=await collectorFixture(t);
   const config=options({endpoint,cacheDir:join(dir,'cache'),workspaceRoot:repo,autoBind:true,taskType:'document'});
   const handlers=new Map(),tools=new Map(),cleanup=[];
@@ -32,6 +37,13 @@ test('automatic binding is limited to the opted-in workspace and does not captur
   assert.equal(events.filter(e=>e.type==='task.started').length,1);
   assert.ok(!JSON.stringify(events).includes('SECRET-PROMPT'));
   assert.equal((await tools.get('audit_status').execute({}, {agent:{session}})).bound,true);
+  await tools.get('audit_snapshot').execute({}, {agent:{session}});
+  const status=await tools.get('audit_status').execute({}, {agent:{session}});
+  assert.equal(status.modifiesWorkspace,false);
+  assert.equal(status.runsValidationAutomatically,false);
+  for(const [p,content] of originals)assert.deepEqual(readFileSync(join(repo,p)),content);
+  assert.deepEqual(readdirSync(repo).sort(),['.git','AGENTS.md','main.js','skills']);
+  assert.ok(!JSON.stringify(events).includes('Private project code'));
 });
 test('import accepts employee config only, requires no manual credential and rejects old config',async t=>{
   const dir=temporary(t),endpoint=await collectorFixture(t),file=join(dir,'export.json'),dest=join(dir,'private','connection-v2.json');

@@ -35,7 +35,8 @@ test('self-signed TLS fails by default; collector-only opt-out uploads and ackno
     res.end(JSON.stringify({accepted_ids:events.map(e=>e.event_id)}));
   });
   config.token='test-only-token';
-  await assert.rejects(store.flush(),error=>error.cause?.code==='DEPTH_ZERO_SELF_SIGNED_CERT');
+  // Windows TLS inspection can present an untrusted chain instead of the leaf.
+  await assert.rejects(store.flush(),error=>['DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_VERIFY_LEAF_SIGNATURE','SELF_SIGNED_CERT_IN_CHAIN'].includes(error.cause?.code));
   assert.equal(received,0);assert.equal(readdirSync(store.pending).length,1);
   const originalEnv=process.env.NODE_TLS_REJECT_UNAUTHORIZED;
   config.tlsRejectUnauthorized=false;

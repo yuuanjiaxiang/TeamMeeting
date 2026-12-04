@@ -264,6 +264,14 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 ## AI 工程 v0.3 扩展
 
+v0.4.1 增补（均按当前用户与精确团队隔离；访客不可读）：
+
+- `GET /api/ai-audit/experiments`：返回已采集的评测编号、各方案及执行统计，`truncated` 标记2000次上限。
+- `GET /api/ai-audit/package?endpoint=https%3A%2F%2Fteam.example%2Fapi%2Fai-audit&task_type=software&verify_tls=true`：返回 `filename/version/archive_base64`，内容为插件 tgz、安装脚本及无凭证接入配置的 ZIP。仅本机允许 HTTP；不发起到该 endpoint 的请求，不写配置到服务器。
+- `runs` 和单条详情返回 `exit_outcome=passed|failed|unverified`，历史 `status/exit_status` 保持兼容；人工意见不改变自动出口指标。
+- `insights` 增加 `previous_series/scope_changed`，汇总含 `failed/coverage_rate`。改进点含 `category/flow/skill_suggestion/ab_plan/missing_controls/draft`，均为只读草案。
+- `ab` 增加 `direction/delta_pp/regressions`；不足10对有效样本不判方向，条件不匹配不报告提升结论。
+
 - `GET /api/ai-audit/insights?days=7|30&task_type=document`：当前/上期趋势、每日样本和证据改进候选。最多2000次执行，返回truncated。
 - `GET /api/ai-audit/ab?evaluation_id=...&left=A&right=B`：固定条件等量配对、排除原因和逐题结果。
 - `GET /api/ai-audit/templates`、`POST /api/ai-audit/templates`：读取三类模板；管理员提交task_type、version、suite_version、case_ids、required_checks，乐观并发保护，历史快照不回写。

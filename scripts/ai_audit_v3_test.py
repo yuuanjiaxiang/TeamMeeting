@@ -52,6 +52,10 @@ def main():
                 check=event(variant,'check.completed',dict(kind='test',candidate_id=candidate,after_candidate_id=candidate,unchanged=True,exit_code=int(fail),duration_ms=1200,report=report,result='not_passed' if fail else 'passed'))
                 api('api/events','POST',{'events':[check,start,baseline,snap]},who=collector)
             runs=api('runs')['runs']; new=next(r for r in runs if r['state']['variant']=='B')
+            experiments=api('experiments')['experiments']
+            assert experiments[0]['evaluation_id']=='doc-eval' and len(experiments[0]['variants'])==2
+            package=api('package?endpoint=https%3A%2F%2Fexample.com%2Fapi%2Fai-audit')
+            assert package['filename'].endswith('.zip') and package['archive_base64']
             old=next(r for r in runs if r['state']['variant']=='A')
             assert new['exit_status']=='passed' and new['status']=='ready'
             assert not new['review'] and new['policy']['required_checks']==['test']
@@ -101,11 +105,13 @@ def main():
                 other=next(unit['path'] for unit in app.organization_rows(conn) if unit['id']!=home)
             assert api('insights',who=user)['current']['runs']==0
             assert api('health',who=user)['clients']==[]
+            assert api('experiments',who=user)['experiments']==[]
             assert api('ab?evaluation_id=doc-eval&left=A&right=B',who=user)['cases']==[]
             api('templates','POST',{**policy,'version':2},403,user)
             admin.addheaders=[('X-Team-Org-Path',other)]
             assert api('insights')['current']['runs']==0
             assert api('health')['clients']==[]
+            assert api('experiments')['experiments']==[]
             assert api('templates')['templates'][1]['template_version']==0
             admin.addheaders=[]
             api(f"clients/{c['id']}",'DELETE')

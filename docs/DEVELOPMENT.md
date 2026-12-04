@@ -1,6 +1,6 @@
 # Team Loop 二次开发指南
 
-AI 工程模块见 [AI_AUDIT.md](AI_AUDIT.md)：投影与门禁在 `team_loop/ai_audit.py`，API 在 `handlers/ai_audit.py`，前端在 `static/ai-audit.js/css`，DSH 客户端在 `plugins/dsh-team-audit`。工号只匹配 employee_id，无网段准入或旧凭证兼容；记录服务端观察的设备与事件 IP。新增接入不改 SSO；维护时运行 `scripts/ai_audit_smoke_test.py`，保证成员/组织绑定、补传去重、版本失效和人工评审限制。
+AI 工程模块见 [AI_AUDIT.md](AI_AUDIT.md)：投影与门禁在 `team_loop/ai_audit.py`，趋势/A/B 在 `ai_audit_insights.py`，只读建议在 `ai_audit_proposals.py`，接入包生成在 `ai_audit_package.py`，API 在 `handlers/ai_audit.py`，前端在 `static/ai-audit.js/css`，DSH 客户端在 `plugins/dsh-team-audit`。工号只匹配 employee_id；记录服务端观察的设备与事件 IP。不改 SSO；维护时运行 `scripts/ai_audit_*test.py`。保持自动出口、证据不足与失败分离；禁止由建议写回流程/Skills 或远程执行命令。下载包只含白名单插件源码及无凭证配置。
 
 工作台统计与详情模块见 [DASHBOARD_SCOPE.md](DASHBOARD_SCOPE.md)。详情为原统计接口的可选字段，前端独立在 `static/dashboard-details.js`，不得用下级协调名单替换本级统计范围。
 

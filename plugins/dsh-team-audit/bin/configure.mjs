@@ -18,7 +18,7 @@ export async function configure(file,workspace,destination=connectionPath()) {
   try {
     const runtime=options({connectionFile:resolve(file),workspaceRoot,autoBind:true});
     await enroll(runtime);
-    const response=await postCollector(runtime,'/api/heartbeat',{pending:0,version:'0.4.0',last_error:''});
+    const response=await postCollector(runtime,'/api/heartbeat',{pending:0,version:'0.4.1',last_error:''});
     if(response.member_id!==String(runtime.memberId))throw Error('Member mismatch');
     return {saved:true,connected:true};
   } catch(error) {return {saved:true,connected:false,error:uploadErrorSummary(error)};}

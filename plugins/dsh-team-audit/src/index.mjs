@@ -52,7 +52,8 @@ export function apply(ctx,raw={}) {
     {name:'audit_status',description:'查看采集连接、待传数量和最近错误，不返回凭证。',properties:{},required:[],
       execute(_args,exec){const b=store.get(sessionId(exec.agent));return {bound:!!b,task_id:b?.task_id||null,session_id:b?.session_id||null,run_id:b?.run_id||null,cacheDir:config.cacheDir,
         pending:readdirSync(store.pending).filter(n=>n.endsWith('.json')).length,configured:!!config.endpoint&&!!config.token,
-        autoBind:config.autoBind,taskType:config.taskType,identityMode:config.identityMode,osUsername:config.osUsername||null,memberId:identityChecked?config.memberId:null,identityReady:identityChecked,last_error:lastUploadError||null};}},
+        autoBind:config.autoBind,taskType:config.taskType,identityMode:config.identityMode,osUsername:config.osUsername||null,memberId:identityChecked?config.memberId:null,identityReady:identityChecked,last_error:lastUploadError||null,
+        collectionMode:'metadata-only',modifiesWorkspace:false,runsValidationAutomatically:false};}},
   ];
   for(const t of tools)ctx.tools.register({name:t.name,description:t.description,
     parameters:{type:'object',properties:t.properties,required:t.required,additionalProperties:false},
@@ -85,7 +86,7 @@ export function apply(ctx,raw={}) {
     }
     if(config.endpoint&&config.token&&Date.now()-lastHeartbeat>=60000){
       lastHeartbeat=Date.now();
-      try{await postCollector(config,'/api/heartbeat',{pending:readdirSync(store.pending).filter(n=>n.endsWith('.json')).length,version:'0.4.0',last_error:lastUploadError});}
+      try{await postCollector(config,'/api/heartbeat',{pending:readdirSync(store.pending).filter(n=>n.endsWith('.json')).length,version:'0.4.1',last_error:lastUploadError});}
       catch(error){const reason=uploadErrorSummary(error);if(reason!==lastUploadError)console.warn('[team-audit] connection check failed: '+reason);lastUploadError=reason;}
     }
     ticking=false;

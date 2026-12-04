@@ -9,7 +9,8 @@ from ..common import AppError, connect, now_iso, read_json
 from ..database import write_audit
 from ..ai_audit import validate_event, project, gate, run_payload, compare_runs, text, FIELDS
 from ..ai_audit_identity import account_name
-from ..ai_audit_insights import default_policy, insights, ab_compare, TASK_TYPES
+from ..ai_audit_insights import default_policy, insights, ab_compare, experiments, TASK_TYPES
+from ..ai_audit_package import onboarding_package
 
 
 class AiAuditHandlerMixin:
@@ -52,6 +53,8 @@ class AiAuditHandlerMixin:
             if method != 'GET':
                 conn.execute('BEGIN IMMEDIATE')
             org = self.audit_scope(conn, user)
+            if path == '/api/ai-audit/package' and method == 'GET':
+                return onboarding_package(query.get('endpoint', [''])[0], query.get('task_type', ['software'])[0], query.get('verify_tls', ['true'])[0] != 'false')
             if path == '/api/ai-audit/templates':
                 if method == 'GET':
                     return {'templates': [self.audit_template(conn, org, kind) for kind in TASK_TYPES]}
@@ -78,7 +81,7 @@ class AiAuditHandlerMixin:
                                  (org, kind, policy['template_version'], json.dumps(policy, ensure_ascii=False), user['id'], now_iso()))
                     write_audit(conn, user, 'ai_audit.template', 'ai_audit_template', kind, '更新团队出口模板', policy, self.client_address[0])
                     return {'template': policy, 'notice': '仅用于后续执行；历史执行保留原出口口径'}
-            if path in ('/api/ai-audit/insights', '/api/ai-audit/ab') and method == 'GET':
+            if path in ('/api/ai-audit/insights', '/api/ai-audit/ab', '/api/ai-audit/experiments') and method == 'GET':
                 where, params = ['r.org_id=?'], [org]
                 if user['role'] != 'admin':
                     where.append('r.user_id=?'); params.append(user['id'])
@@ -91,11 +94,13 @@ class AiAuditHandlerMixin:
                         raise AppError(400, '支持7天或30天')
                     cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days * 2 + 1)).isoformat()[:10]
                     where.append('r.updated_at>=?'); params.append(cutoff)
-                else:
+                elif path.endswith('/ab'):
                     evaluation = text(query.get('evaluation_id', [''])[0], '评测编号', 200, True)
                     where.append("json_extract(r.state_json,'$.evaluation_id')=?"); params.append(evaluation)
                 records = conn.execute('SELECT r.*,u.display_name AS member_name FROM ai_audit_runs r JOIN users u ON u.id=r.user_id WHERE ' + ' AND '.join(where) + ' ORDER BY r.id DESC LIMIT 2001', params).fetchall()
                 runs = [run_payload(r) for r in records[:2000]]
+                if path.endswith('/experiments'):
+                    return {'experiments': experiments(runs), 'truncated': len(records) > 2000}
                 result = insights(runs, days, query.get('task_type', [''])[0]) if path.endswith('/insights') else ab_compare(runs, evaluation, text(query.get('left', [''])[0], 'A版本', 200, True), text(query.get('right', [''])[0], 'B版本', 200, True))
                 if path.endswith('/ab') and query.get('left') == query.get('right'):
                     raise AppError(400, 'A/B须选择不同版本')

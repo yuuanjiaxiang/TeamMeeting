@@ -222,6 +222,40 @@ def gate(state, policy):
     return list(dict.fromkeys(reasons))
 
 
+def current_check(state, kind):
+    check = state.get('checks', {}).get(kind, {})
+    candidate = state.get('candidate_id')
+    return bool(candidate and check.get('candidate_id') == candidate
+                and check.get('after_candidate_id') == candidate and check.get('unchanged') is True
+                and state.get('sequences', {}).get('check.completed:' + kind, 0) >= state.get('capability_sequence', 0))
+
+
+def exit_outcome(state, policy):
+    """Unknown is not failure; only current, complete required evidence enters rates."""
+    if not policy.get('suite_version') or not policy.get('case_ids'):
+        return 'unverified'
+    checks = state.get('checks', {})
+    required = policy.get('required_checks', ['build', 'deploy', 'test'])
+    if not all(current_check(state, k) and type(checks[k].get('exit_code')) is int for k in required):
+        return 'unverified'
+    # A recorded command failure is evidence of failure, even without a test report.
+    if any(checks[k]['exit_code'] != 0 for k in required):
+        return 'failed'
+    report = checks.get('test', {}).get('report') or {}
+    cases = report.get('cases')
+    if report.get('suite_version') != policy['suite_version'] or not isinstance(cases, list):
+        return 'unverified'
+    case_map = {c['id']: c for c in cases}
+    if not set(policy['case_ids']) <= case_map.keys():
+        return 'unverified'
+    if any(report.get(k, 1) != 0 for k in ('not_run', 'skipped')):
+        return 'unverified'
+    if any(c.get('status') not in ('passed', 'failed') or not c.get('expected', '').strip()
+           or not c.get('actual', '').strip() for c in cases):
+        return 'unverified'
+    return 'passed' if not gate(state, policy) else 'failed'
+
+
 def run_payload(row):
     result = dict(row)
     state = json.loads(result.pop('state_json'))
@@ -236,7 +270,9 @@ def run_payload(row):
         status = 'pending'
     else:
         status = 'ready'
-    return {**result, 'state': state, 'policy': policy, 'review': review, 'status': status, 'exit_status': 'passed' if not reasons else 'incomplete', 'gate_reasons': reasons}
+    return {**result, 'state': state, 'policy': policy, 'review': review, 'status': status,
+            'exit_status': 'passed' if not reasons else 'incomplete', 'exit_outcome': exit_outcome(state, policy),
+            'gate_reasons': reasons}
 
 
 def compare_runs(left, right):

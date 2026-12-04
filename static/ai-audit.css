@@ -58,7 +58,7 @@
 #ai-audit .audit-tabs { flex-wrap:wrap; }
 #ai-audit h3 { font-size:16px; margin:22px 0 12px; }
 #ai-audit .audit-note { color:#64748b; font-size:13px; line-height:1.7; }
-#ai-audit .audit-trend { padding:0 16px 12px; border:1px solid #e2e8f0; border-radius:8px; }
+#ai-audit .audit-trend { padding:0 0 16px; border-bottom:1px solid #e2e8f0; }
 #ai-audit .audit-direction { color:#64748b; font-size:13px; }
 #ai-audit .audit-direction.up { color:#047857; }
 #ai-audit .audit-direction.down { color:#b45309; }
@@ -66,7 +66,19 @@
 #ai-audit .audit-day { flex:1; min-width:44px; text-align:center; font-size:12px; color:#64748b; }
 #ai-audit .audit-day small { display:block; margin-top:4px; }
 #ai-audit .audit-bar-track { height:100px; margin:8px auto; width:24px; background:#f1f5f9; display:flex; align-items:flex-end; border-radius:4px; overflow:hidden; }
-#ai-audit .audit-bar-track i { width:100%; background:#6366f1; min-height:0; }
+#ai-audit .audit-bar-track i { width:100%; background:#167b73; min-height:0; }
+#ai-audit .audit-bar-pair { display:flex; justify-content:center; gap:3px; }
+#ai-audit .audit-bar-pair .audit-bar-track { margin:8px 0; width:18px; }
+#ai-audit .audit-bar-track.previous i { background:#9ca9bd; }
+#ai-audit .audit-legend { display:flex; align-items:center; gap:16px; flex-wrap:wrap; font-size:12px; color:#475569; }
+#ai-audit .audit-legend span::before { content:''; display:inline-block; width:9px; height:9px; margin-right:5px; background:#167b73; }
+#ai-audit .audit-legend span:nth-child(2)::before { background:#9ca9bd; }
+#ai-audit .audit-warning { background:#fff7e6; color:#854d0e; border-left:3px solid #d97706; padding:10px 12px; line-height:1.7; }
+#ai-audit .audit-category { display:block; color:#64748b; margin-top:8px; }
+#ai-audit .audit-actions { flex-wrap:wrap; }
+#ai-audit .audit-dialog li, #ai-audit .audit-dialog p { line-height:1.8; }
+#ai-audit select { min-width:0; max-width:100%; }
+#ai-audit .audit-ab-form>* { min-width:0; }
 #ai-audit .audit-improvements { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 #ai-audit .audit-improvements article { border:1px solid #e2e8f0; border-radius:8px; padding:16px; }
 #ai-audit .audit-improvements article>span { float:right; font-size:12px; color:#64748b; }
