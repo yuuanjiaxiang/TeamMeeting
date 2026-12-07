@@ -22,7 +22,7 @@
 - 需要建设内网 AI 问答与本地知识库：查 [本地业务知识库方案](KNOWLEDGE_BASE.md)。
 - 服务打不开、邮件唤起失败或页面没更新：查 [常见问题](TROUBLESHOOTING.md)。
 
-文档以仓库当前 `main` 分支为准。功能变更时应同步更新相关文档。
+文档以当前检出的分支为准：`main` 为团队管理主干，`codex/ai-audit-dashboard` 另外包含 AI 看板与采集插件，详见 [分支与部署边界](BRANCHES.md)。功能变更时应同步更新相关文档。
 
 ## 安装项目 Skill
 

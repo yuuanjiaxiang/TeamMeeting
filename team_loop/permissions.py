@@ -28,7 +28,7 @@ def permissions_for(user):
                 "edit": False,
                 "delete": False,
             }
-            for row in rows
+            for row in rows if row["module_key"] in MODULE_KEYS
         }
     else:
         with connect() as conn:
@@ -50,7 +50,7 @@ def permissions_for(user):
                 "edit": bool(row["can_edit"]),
                 "delete": bool(row["can_delete"]),
             }
-            for row in rows
+            for row in rows if row["module_key"] in MODULE_KEYS
         }
         if operations.get("processes", {}).get("view"):
             operations["processes"]["create"] = True

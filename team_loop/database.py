@@ -1708,8 +1708,6 @@ def init_db():
         migrate_dynamic_user_types(conn)
         migrate_operation_permissions(conn)
         migrate_team_moments_permissions(conn)
-        from .ai_audit import init_schema as init_ai_audit_schema
-        init_ai_audit_schema(conn)
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
             admin_salt, admin_hash = make_hash("admin123")

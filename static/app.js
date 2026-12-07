@@ -11,7 +11,6 @@ import { createShiftWorkspace } from "./shift-workspace.js";
 import { createPageRegistry } from "./page-registry.js";
 import { scoreMonthPeriod, initializeScorePeriod } from "./score-period.js";
 import { createMeetingCalendarPlanner, agendaColor } from "./meeting-calendar-planner.js";
-import { createAiAudit } from "./ai-audit.js";
 
 const uiThemeVersion = "miro-v1";
 
@@ -116,7 +115,6 @@ const morningFollowup = createMorningFollowup({
 });
 
 const pages = [
-  ["ai-audit", "◎", "AI 工程", "开发迭代、验收证据与规则 Skills 评测。"],
   ["members", "👥", "团队成员", "先看人，再看事。成员档案、职责和团队讨论都在这里。"],
   ["moments", "◈", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
   ["dashboard", "⌂", "工作台", "快速查看团队本周重点数据。"],
@@ -5139,9 +5137,7 @@ function canLoadPageData(id) {
 }
 
 const pageModules = createPageRegistry();
-const aiAudit = createAiAudit({ api, state, escapeHtml, toast, canOperate });
 Object.entries({
-    "ai-audit": () => aiAudit.load(),
     members: loadMembers,
     moments: loadMoments,
     dashboard: loadDashboard,

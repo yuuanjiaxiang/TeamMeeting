@@ -7,6 +7,10 @@ description: Maintain, extend, debug, test, document, and deploy the Team Loop P
 
 Work from the repository root. Preserve the dependency-free Python standard-library backend, vanilla frontend, SQLite data model, Linux background deployment flow and Windows compatibility, and existing Chinese product language unless the user explicitly approves an architectural change.
 
+## Branch boundary
+
+Read `docs/BRANCHES.md` before branch changes or deployment. `main` excludes the AI dashboard and DSH collector; maintain those only on `codex/ai-audit-dashboard`. Do not re-register their routes, UI, permissions or migrations on main without explicit approval. Preserve existing database tables and client queues during code rollback; use separate checkouts and isolated databases for parallel previews. This boundary does not remove the existing knowledge-base guidance or enterprise SSO.
+
 ## Start every task
 
 1. Read `README.md` and the relevant file under `docs/`.
@@ -26,19 +30,6 @@ Use these references conditionally:
 - Read `references/release-checklist.md` before any commit, push, gray deployment, promotion, or rollback.
 
 ## Implement changes
-
-### AI engineering audit
-
-- Read `docs/AI_AUDIT.md`. Keep telemetry projections and acceptance gates in `team_loop/ai_audit.py`, scoped routes in `handlers/ai_audit.py`, and UI in `static/ai-audit.js/css`.
-- Never change SSO to integrate the DSH collector. Bind write-only token hashes to active users and exact home teams; deny guest access and client-submitted human reviews.
-- Preserve immutable event IDs, atomic batches and sequence-based projections. Changed candidates, checks, policies or capability snapshots invalidate approval. Reject aggregate-only reports at the acceptance gate.
-- Do not claim client reports are cryptographically independent evidence or compare capability improvements across mismatched baselines/model/environment/test sets.
-- Preserve versioned team exit templates and automatic evidence exits; keep manual review optional. Keep trends bounded/scoped and unknown evidence separate from failure; block A/B claims on mismatched controls or mixed versions. Keep one-file onboarding scoped to an explicitly chosen workspace; never expose connection tokens or silently discard pending events.
-- Treat OS usernames as claims, not authentication. Use environment employee claims matched only to existing employee_id, without network admission or manual enrollment approvals; keep existing UI module ACLs and log server-observed device/event IPs; reject old collector protocols and manual credentials; never grant login/read access, rebind revoked devices, rewrite queued identities or auto-create users. Run `scripts/ai_audit_identity_test.py` for this path.
-- Run `scripts/ai_audit_v3_test.py`, `scripts/ai_audit_smoke_test.py` and plugin Node tests from the plugin directory. Report skipped Cordis/remote integration tests honestly.
-- Keep the plugin collection-only: no automatic command execution or writes to project code, workflows, rules, or Skills. Proposals in `ai_audit_proposals.py` are downloadable drafts, never installed changes. Use `exit_outcome` to separate current complete failures from stale/missing evidence. Preserve A/B regression warnings and coverage denominators; do not treat improvement as causation.
-- Build onboarding bundles only from allowlisted plugin resources in `ai_audit_package.py`; exclude test certificates, caches and credentials, and verify TLS by default. Run `scripts/ai_audit_insights_test.py` and the workspace-byte-invariance plugin test. UI uses automatic exits and versioned team templates; preserve old reviews as read-only history.
-- Run `node scripts/ai_audit_ui_test.mjs` for exports and stale-response guards; this is a DOM-adapter unit test, not a replacement for real browser layout and download checks. Never describe skipped browser or host integration checks as passing.
 
 ### Product and UI
 

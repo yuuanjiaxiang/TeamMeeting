@@ -97,7 +97,6 @@ TEAM_MOMENT_MAX_IMAGES = 6
 TEAM_MOMENT_MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 MODULE_CATALOG = [
-    {"key": "ai-audit", "name": "AI 工程", "description": "开发迭代、独立验收和规则 Skills 评测"},
     {"key": "members", "name": "团队成员", "description": "成员档案、职责画像和团队对话"},
     {"key": "moments", "name": "团队时刻", "description": "用图片和事迹沉淀团队关键事件"},
     {"key": "dashboard", "name": "工作台", "description": "团队关键指标概览"},

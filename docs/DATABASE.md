@@ -212,13 +212,3 @@ python scripts\db_snapshot.py `
 ## Thank You 内容分析缓存
 
 `thank_you_insights` 按 `(org_unit_id, period_from, period_to, receiver_id)` 保存 TOP3 月度/年度分析。`fingerprint` 基于经过组织/参与范围过滤的原始感谢内容和接收者名称；`report_json` 保存关键词、频次、摘要和原文示例，`generated_at` 为 UTC 时间。原始记录修改、删除、人员调组或参与范围改变后，只读取指纹一致的报告；不一致时即时重新分析。周任务在一个事务中刷新所有有效组织的月度和年度报告，数据库备份/回滚会一并包含缓存。
-
-## AI 工程 v0.3 增量迁移
-
-`ai_audit_templates` 保存org_id/task_type/version唯一的团队出口模板及创建人、时间，历史版本不可覆盖。每次执行的policy_json保留创建时快照。`ai_audit_clients.health_json` 通过ensure_column幂等添加，保存最近心跳声明，不含凭证。执行state_json增量保存首次检查/尝试次数/检查时间及能力快照序号，规则或Skills变更后旧检查不能通过出口。仍保留不可变事件及序号；迁移不删除历史数据。
-
-### 工号自动接入 v0.4
-
-ai_audit_clients 幂等新增 os_username（保存规范化工号）、device_key、protocol_version、first_ip、last_ip、ip_source；设备在(user_id,org_id,device_key)上唯一。既有行协议默认为1，不再接收上报；新登记明确写2。token_hash只保存自动生成设备证明的哈希。ai_audit_events 新增 source_ip/ip_source，由服务端写入；旧事件字段为空，不补造历史 IP。重复事件重传不改写首次接收 IP。
-
-不再创建或读取 ai_audit_enrollment；已部署的历史表保持原样且无效，不破坏性清表。迁移不删除历史客户端、任务或事件。设备首次 IP 保持不变，最近 IP 在登记、事件上传和心跳时更新，ip_source 区分 peer / trusted_proxy。登记审计记录工号与观察到的来源 IP，不记录证明。
