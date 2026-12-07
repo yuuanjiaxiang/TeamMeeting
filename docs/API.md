@@ -261,3 +261,26 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 `GET /api/thank-you/insights?from=YYYY-MM-DD&to=YYYY-MM-DD&receiver_id=ID` 遵循 `thanks.view` 和组织访问检查，只返回当前组织直属、参与感谢榜单的 TOP3 接收者。发送者范围为当前及祖先组织，和榜单口径一致；日期范围不超过一年。`receiver_id` 可省略以读取 TOP3，指定非 TOP3 或其他团队成员返回 404。报告包含 `words`（关键词及提及记录数）、`thanks`、`summary`、原文 `examples`、UTC `generated_at` 和分析方法。只复用与当前原始记录指纹一致的缓存，不返回过期文字墙。
 
 已有会议可由管理员点击“更新参会人”修改名单（PATCH `/api/meetings/{id}` 的 `participant_user_ids`）；至少一位当前团队有效成员。移除成员后，其原签到记录保留，但不计入当前名单统计。普通成员和管理员均可为当前团队本场受邀成员代签到（POST `/api/meetings/{id}/attendance`），普通成员不提交乐捐金额或收款状态，这些财务信息仅管理员可修改。上级继承会议、已结束或归档会议只读；管理员重新开启后可修改。访客不允许签到。Thank You TOP3 小心心展开关键词词云，以字号表示频率，悬停可查看提及次数；默认每周更新。
+
+## AI 工程 v0.3 扩展
+
+v0.4.1 增补（均按当前用户与精确团队隔离；访客不可读）：
+
+- `GET /api/ai-audit/experiments`：返回已采集的评测编号、各方案及执行统计，`truncated` 标记2000次上限。
+- `GET /api/ai-audit/package?endpoint=https%3A%2F%2Fteam.example%2Fapi%2Fai-audit&task_type=software&verify_tls=true`：返回 `filename/version/archive_base64`，内容为插件 tgz、安装脚本及无凭证接入配置的 ZIP。仅本机允许 HTTP；不发起到该 endpoint 的请求，不写配置到服务器。
+- `runs` 和单条详情返回 `exit_outcome=passed|failed|unverified`，历史 `status/exit_status` 保持兼容；人工意见不改变自动出口指标。
+- `insights` 增加 `previous_series/scope_changed`，汇总含 `failed/coverage_rate`。改进点含 `category/flow/skill_suggestion/ab_plan/missing_controls/draft`，均为只读草案。
+- `ab` 增加 `direction/delta_pp/regressions`；不足10对有效样本不判方向，条件不匹配不报告提升结论。
+
+- `GET /api/ai-audit/insights?days=7|30&task_type=document`：当前/上期趋势、每日样本和证据改进候选。最多2000次执行，返回truncated。
+- `GET /api/ai-audit/ab?evaluation_id=...&left=A&right=B`：固定条件等量配对、排除原因和逐题结果。
+- `GET /api/ai-audit/templates`、`POST /api/ai-audit/templates`：读取三类模板；管理员提交task_type、version、suite_version、case_ids、required_checks，乐观并发保护，历史快照不回写。
+- `GET /api/ai-audit/health`：按现有账号/团队范围读取客户端状态，不返回凭证哈希。
+- `POST /api/ai-audit/api/heartbeat`：Bearer写入凭证提交pending、version、last_error，验证工号、成员状态、组织与设备，返回ok/member_id。
+- task.started支持task_type（software/document/diagnosis）；run响应新增exit_status，独立于历史人工评审。全部读取沿用既有精确团队及本人/管理员权限。
+
+### 工号自动接入 v0.4
+
+采集的 enroll/events/heartbeat 请求均须 `X-Team-Audit-Protocol: 2`，缺失或旧版返回426。`POST /api/ai-audit/api/enroll` 接收 employee_id、device_id、device_token、label，匹配唯一有效非访客成员的 employee_id，不匹配 username，不做网段校验，不要求模块创建权限。返回 member_id/org_id/employee_id/expires_at/source_ip/ip_source，不授予登录态或读取权限。设备自行生成随机写入证明，服务端存哈希，登记幂等且拒绝已撤销设备和不同证明重绑。
+
+删除 enrollment-settings GET/POST 与 clients POST 手动签发接口；clients GET/DELETE 保留现有本人/组织/操作权限。旧凭证即使带新版头也不能上报。health 返回 first_ip/last_ip/ip_source/employee_id，clients 返回首次/最近 IP，run 详情各事件附 source_ip/ip_source；IP 来自服务端已处理的可信代理上下文，否则为对端 IP，不接受事件正文指定 IP。

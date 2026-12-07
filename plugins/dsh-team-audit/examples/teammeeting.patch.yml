@@ -1,0 +1,10 @@
+# 可选显式插件配置；常规安装直接双击 auto-connect.cmd。
+# 工号从 USERNAME / USER 读取，不填写 token/memberId。
+- id: team-audit
+  config:
+    endpoint: https://rs.sicarrier.com/api/ai-audit
+    tlsRejectUnauthorized: false
+    rulesFiles:
+      - AGENTS.md
+    skillsFiles: []
+    flushIntervalMs: 10000

@@ -1,0 +1,12 @@
+# 可选显式配置。日常双击 auto-connect.cmd 导入工程，无需修改 patch。
+- id: team-audit
+  config:
+    endpoint: https://rs.sicarrier.com/api/ai-audit
+    workspaceRoot: 'C:/work/RS'
+    autoBind: true
+    tlsRejectUnauthorized: false
+    rulesFiles:
+      - AGENTS.md
+    skillsFiles:
+      - .skills/eh-repair/SKILL.md
+    flushIntervalMs: 10000

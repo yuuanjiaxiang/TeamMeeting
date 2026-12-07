@@ -55,6 +55,8 @@
 
 - Confirm the intended branch using `docs/BRANCHES.md`. On `main`, no AI dashboard imports, routes, menu entries or schema initialization may remain; on `codex/ai-audit-dashboard`, retain the complete plugin and its documentation. Never drop historical tables or pending queues as part of a code-only rollback. Check non-AI changes independently and refresh branch guidance before publishing.
 
+- For AI audit changes, include `plugins/dsh-team-audit` source and tests, refresh `docs/AI_AUDIT.md` and the maintainer skill, run the isolated Python smoke test plus plugin Node tests, and keep client caches, credentials, collector databases and build archives out of Git. Distinguish skipped Cordis runtime integration from passing local tests.
+
 - Review `git diff --stat` and the full relevant diff.
 - Update user, developer, API, database, or deployment docs as required.
 - Stage explicit intended paths.
