@@ -1048,6 +1048,11 @@ def init_db():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
+        conn.execute("""CREATE TABLE IF NOT EXISTS system_feedback (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+            title TEXT NOT NULL, details TEXT NOT NULL, page TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_user ON system_feedback(user_id,id)")
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA wal_autocheckpoint = 1000")
         conn.executescript(

@@ -33,6 +33,8 @@ Use these references conditionally:
 
 ### Product and UI
 
+- Feedback is a global authenticated utility, not an organization business module. Keep its routes and UI isolated in `handlers/feedback.py` and `static/feedback.js`; reads must remain author-only unless a separately permissioned triage interface is implemented. Read `docs/FEEDBACK.md` and run `scripts/feedback_smoke_test.py` when changing it. Preserve viewport-fit gallery previews and top-layer error messages from `static/interaction-fixes.css`.
+
 - Use 1920×1080 at 100% browser zoom as the desktop baseline. Member cards show six columns, with equal heights and aligned actions within each row; narrower CSS viewports reflow naturally. Do not use global zoom or clip long content.
 
 - Keep operational pages compact, scannable, and task-focused.

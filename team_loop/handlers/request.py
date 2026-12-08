@@ -597,6 +597,8 @@ class RequestHandlerMixin:
         }
 
     def route_api(self, method, path, query):
+        if path == "/api/feedback" and method in {"GET", "POST"}:
+            return self.feedback(method)
         if path == "/api/health" and method == "GET":
             deep = query.get("deep") == ["1"]
             if deep:

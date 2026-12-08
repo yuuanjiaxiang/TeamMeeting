@@ -1,0 +1,17 @@
+#toast { position:fixed; inset:20px 20px auto auto; margin:0; z-index:2147483647; max-width:min(480px,calc(100vw - 40px)); overflow-wrap:anywhere; }
+.process-instance-graph, .process-instance-card, .process-instance-list { min-width:0; max-width:100%; }
+.process-flow-tree { width:max-content; min-width:100%; box-sizing:border-box; }
+.process-instance-graph .process-flow-scroll { max-height:65vh; }
+.moment-gallery-card { display:flex; flex-direction:column; height:min(900px,calc(100dvh - 32px)); max-height:calc(100dvh - 32px); }
+.moment-gallery-head { flex-shrink:0; max-height:25%; overflow:auto; }
+.moment-gallery-stage { flex:1; min-height:0; height:auto; overflow:hidden; }
+.moment-gallery-stage > img { position:absolute; inset:0; width:100%; height:100%; min-height:0; object-fit:contain; }
+.moment-gallery-thumbs { flex-shrink:0; max-height:100px; }
+#feedbackEntry { position:fixed; right:0; bottom:25%; z-index:150; }
+#feedbackEntry span { display:none; }
+#feedbackEntry:hover span, #feedbackEntry:focus span { display:inline; }
+#feedbackDialog { width:min(520px,calc(100vw - 32px)); max-height:85dvh; overflow:auto; border:1px solid #cbd5e1; border-radius:8px; }
+#feedbackDialog::backdrop { background:#0005; }
+#feedbackDialog form { display:grid; gap:12px; }
+#feedbackDialog textarea { min-height:120px; }
+#feedbackHistory p { border-bottom:1px solid #e2e8f0; padding:10px 0; overflow-wrap:anywhere; }

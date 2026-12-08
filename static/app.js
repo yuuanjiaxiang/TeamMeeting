@@ -667,11 +667,20 @@ async function momentFilesToData(fileList) {
 function toast(message) {
   if (!message) return;
   const el = $("#toast");
+  document.body.append(el);
+  el.setAttribute("role", "status");
+  if (el.showPopover) {
+    el.setAttribute("popover", "manual");
+    el.showPopover();
+  }
   el.textContent = message;
   el.classList.remove("hidden");
   clearTimeout(window.__toastTimer);
   const duration = Math.min(9000, Math.max(2200, String(message).length * 90));
-  window.__toastTimer = setTimeout(() => el.classList.add("hidden"), duration);
+  window.__toastTimer = setTimeout(() => {
+    el.classList.add("hidden");
+    if (el.hidePopover) el.hidePopover();
+  }, duration);
 }
 
 function periodQuery() {
@@ -6113,8 +6122,22 @@ function closeMomentModal() {
 }
 
 async function submitMomentForm(form) {
+  let errorNote = form.querySelector('[data-upload-error]');
+  if (!errorNote) {
+    errorNote = document.createElement('p');
+    errorNote.dataset.uploadError = 'true';
+    errorNote.setAttribute('role', 'alert');
+    errorNote.style.color = '#b42318';
+    form.append(errorNote);
+  }
+  errorNote.textContent = '';
   const button = $("#momentSubmitButton");
   const files = [...(form.elements.images.files || [])];
+  const oversized = files.find(file => file.size > 12 * 1024 * 1024);
+  if (oversized) {
+    errorNote.textContent = `${oversized.name} 超过 12 MB，请压缩图片后重新选择。`;
+    throw new Error(errorNote.textContent);
+  }
   const existingCount = state.editingMomentId
     ? (state.moments.find((item) => Number(item.id) === Number(state.editingMomentId))?.images || []).length
     : 0;
@@ -6138,6 +6161,9 @@ async function submitMomentForm(form) {
     renderMomentYearFilter();
     renderMoments();
     toast(data.message || "团队时刻已保存");
+  } catch (error) {
+    errorNote.textContent = error.message || '上传失败，请重试';
+    throw error;
   } finally {
     button.disabled = false;
     button.textContent = state.editingMomentId ? "保存修改" : "发布团队时刻";
