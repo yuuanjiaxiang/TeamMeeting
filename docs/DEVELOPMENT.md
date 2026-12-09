@@ -2,6 +2,8 @@
 
 开发前先确认 [分支边界](BRANCHES.md)：团队管理维护在 `main`，AI 看板及采集插件维护在 `codex/ai-audit-dashboard`，不要在主干重新注册 AI 页面、路由、权限或建表初始化。
 
+AI 工程模块见 [AI_AUDIT.md](AI_AUDIT.md)：投影与门禁在 `team_loop/ai_audit.py`，趋势/A/B 在 `ai_audit_insights.py`，只读建议在 `ai_audit_proposals.py`，接入包生成在 `ai_audit_package.py`，API 在 `handlers/ai_audit.py`，前端在 `static/ai-audit.js/css`，DSH 客户端在 `plugins/dsh-team-audit`。工号只匹配 employee_id；记录服务端观察的设备与事件 IP。不改 SSO；维护时运行 `scripts/ai_audit_*test.py`。保持自动出口、证据不足与失败分离；禁止由建议写回流程/Skills 或远程执行命令。下载包只含白名单插件源码及无凭证配置。
+
 工作台统计与详情模块见 [DASHBOARD_SCOPE.md](DASHBOARD_SCOPE.md)。详情为原统计接口的可选字段，前端独立在 `static/dashboard-details.js`，不得用下级协调名单替换本级统计范围。
 
 ## 1. 技术栈与设计目标
@@ -335,3 +337,7 @@ Mock 账号仅用于灰度体验，禁止把灰度数据库、`mock_backups/` �
 Linux 运行入口为 `deploy.sh` 和 `scripts/linux_service.py`，默认独立会话后台运行，所有运行状态、日志、源码发布快照与数据库备份放在数据目录。Linux 默认方案见 [LINUX_DEPLOYMENT.md](LINUX_DEPLOYMENT.md)；Windows 脚本保留兼容。验证运行 `python3 scripts/linux_service_smoke_test.py`，仅使用隔离临时目录。
 
 Thank You 内容分析独立在 `team_loop/thanks_insights.py` 与 `static/thanks-insights.js`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。周任务由 `run_thanks_analysis.sh` / systemd timer 调用 `scripts/thanks_analysis.py`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，手机浮层不能超出视口。
+
+## AI 工程 v0.3 维护
+
+`team_loop/ai_audit_insights.py`处理有界趋势、证据规则提取和受控A/B；handler保持精确团队/用户隔离。插件connection.mjs/configure.mjs负责一次导入，配置中的工程范围是自动采集边界。audit_status不回显Token。趋势只作观察，未知证据不算失败；不可用通过率替代业务人工判断。运行原AI smoke、ai_audit_v3_test.py及插件Node测试，更多见AI_AUDIT.md。

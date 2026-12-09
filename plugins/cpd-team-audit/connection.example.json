@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "collector": "cpd-local",
+  "endpoint": "https://rs.sicarrier.com/api/ai-audit",
+  "tlsRejectUnauthorized": true
+}

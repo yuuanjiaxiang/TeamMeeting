@@ -518,6 +518,8 @@ class RequestHandlerMixin:
         return method == "GET" and self.module_for_path(path) in MODULE_KEYS
 
     def module_for_path(self, path):
+        if path.startswith("/api/ai-audit/"):
+            return "ai-audit"
         if path.startswith("/api/user-types") or path.startswith("/api/users") or path.startswith("/api/org-units"):
             return "users"
         if path.startswith("/api/members") or path.startswith("/api/team-posts"):
@@ -599,6 +601,8 @@ class RequestHandlerMixin:
     def route_api(self, method, path, query):
         if path == "/api/feedback" and method in {"GET", "POST"}:
             return self.feedback(method)
+        if path.startswith("/api/ai-audit/"):
+            return self.route_ai_audit(method, path, query)
         if path == "/api/health" and method == "GET":
             deep = query.get("deep") == ["1"]
             if deep:

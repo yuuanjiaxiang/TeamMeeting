@@ -1,0 +1,8 @@
+{
+  "schema_version": 2,
+  "endpoint": "https://rs.sicarrier.com/api/ai-audit",
+  "identityMode": "os-user",
+  "autoBind": true,
+  "taskType": "software",
+  "tlsRejectUnauthorized": false
+}
