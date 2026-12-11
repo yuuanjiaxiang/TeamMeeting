@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/meeting-workspace.css?v=20260907" />
     <link rel="stylesheet" href="/links-workspace.css?v=20260908" />
     <link rel="stylesheet" href="/dashboard-details.css?v=20260915" />
+    <link rel="stylesheet" href="/team-maps.css" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261007-six-members-participants" />
   </head>
   <body>
@@ -97,6 +98,7 @@
               <button id="reminderBtn" class="secondary reminder-button hidden" type="button" aria-label="打开提醒中心">
                 提醒 <span id="reminderBadge" class="reminder-badge hidden">0</span>
               </button>
+              <button id="openTeamMapsShortcut" class="secondary hidden" type="button">四张地图 ↗</button>
               <button id="refreshBtn" class="secondary">刷新</button>
             </div>
           </header>
@@ -564,7 +566,22 @@
             </div>
           </div>
 
+          <section id="team-maps" class="page">
+            <header class="tm-top">
+              <div><span data-tm-team-name></span><span aria-hidden="true"> / </span><strong data-tm-breadcrumb>团队总览</strong></div>
+              <div><button type="button" class="secondary" data-tm-home hidden>返回团队总览</button><button type="button" class="secondary" data-tm-workbench>返回工作台</button></div>
+            </header>
+            <div data-tm-content tabindex="-1" aria-label="四张地图内容"></div>
+            <dialog class="tm-dialog" aria-labelledby="tmDialogTitle">
+              <header><h2 id="tmDialogTitle"></h2><button type="button" class="secondary" data-tm-close aria-label="关闭">×</button></header>
+              <div data-tm-dialog-body></div>
+            </dialog>
+          </section>
           <section id="dashboard" class="page">
+            <div id="teamMapsEntry" class="tm-entry hidden">
+              <div><strong>四张地图</strong><span>业务、组织、人才与氛围</span></div>
+              <button type="button" id="openTeamMapsBtn">打开四张地图 ↗</button>
+            </div>
             <div class="metrics">
               <div><button type="button" class="dashboard-metric" data-dashboard-detail="scores" aria-haspopup="dialog" disabled><span id="metricScoreLabel">我的红榜 / 黑榜积分</span><strong id="metricScore">红 0 / 黑 0</strong></button></div>
               <div><button type="button" class="dashboard-metric" data-dashboard-detail="thanks" aria-haspopup="dialog" disabled><span id="metricThanksLabel">我收到的 Thank You</span><strong id="metricThanks">0</strong></button></div>
@@ -1433,7 +1450,7 @@
         </section>
       </main>
     </div>
-    <script type="module" src="/app.js?v=20261007-participants-thanks-wall"></script>
+    <script type="module" src="/app.js?v=team-maps-1"></script>
     <link rel="stylesheet" href="/interaction-fixes.css">
     <script type="module" src="/feedback.js"></script>
   </body>

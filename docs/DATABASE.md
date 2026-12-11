@@ -212,3 +212,5 @@ python scripts\db_snapshot.py `
 ## Thank You 内容分析缓存
 
 `thank_you_insights` 按 `(org_unit_id, period_from, period_to, receiver_id)` 保存 TOP3 月度/年度分析。`fingerprint` 基于经过组织/参与范围过滤的原始感谢内容和接收者名称；`report_json` 保存关键词、频次、摘要和原文示例，`generated_at` 为 UTC 时间。原始记录修改、删除、人员调组或参与范围改变后，只读取指纹一致的报告；不一致时即时重新分析。周任务在一个事务中刷新所有有效组织的月度和年度报告，数据库备份/回滚会一并包含缓存。
+
+四张地图的表、外键与备份口径见[数据与接口](TEAM_MAPS.md#数据与接口)。

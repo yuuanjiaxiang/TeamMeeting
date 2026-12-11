@@ -1,4 +1,5 @@
 from http.server import BaseHTTPRequestHandler
+from .handlers.team_maps import TeamMapsHandlerMixin
 from .handlers.feedback import FeedbackHandlerMixin
 from .handlers.followup import FollowupHandlerMixin
 from .handlers.forum_reads import ForumReadsHandlerMixin
@@ -14,6 +15,7 @@ from .handlers import (
 
 
 class Handler(
+    TeamMapsHandlerMixin,
     FeedbackHandlerMixin,
     RequestHandlerMixin,
     FollowupHandlerMixin,

@@ -846,7 +846,7 @@ SSO_USERNAME_FALLBACKS = (
 )
 
 SSO_RETURN_VIEWS = {
-    "members", "dashboard", "archive", "morning", "processes", "meetings",
+    "members", "dashboard", "team-maps", "archive", "morning", "processes", "meetings",
     "shifts", "rules", "thanks", "links", "users", "system",
 }
 
@@ -1042,6 +1042,36 @@ def sync_member_for_user(conn, user_id):
 def sync_members_with_users(conn):
     for user in conn.execute("SELECT id FROM users").fetchall():
         sync_member_for_user(conn, user["id"])
+
+
+def create_team_map_tables(conn):
+    statements = (
+        """CREATE TABLE IF NOT EXISTS team_map_documents (
+            org_id INTEGER NOT NULL REFERENCES org_units(id) ON DELETE RESTRICT,
+            section TEXT NOT NULL, payload TEXT NOT NULL, updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            updated_at TEXT NOT NULL, PRIMARY KEY(org_id,section))""",
+        """CREATE TABLE IF NOT EXISTS team_map_people (
+            member_id INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+            payload TEXT NOT NULL, updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL, updated_at TEXT NOT NULL)""",
+        """CREATE TABLE IF NOT EXISTS team_map_actions (
+            id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES org_units(id) ON DELETE RESTRICT,
+            map_key TEXT NOT NULL, content TEXT NOT NULL, member_id INTEGER REFERENCES members(id) ON DELETE SET NULL,
+            owner_name TEXT NOT NULL, due_date TEXT NOT NULL, priority TEXT NOT NULL, status TEXT NOT NULL,
+            acceptance TEXT NOT NULL, link_key TEXT NOT NULL, updated_at TEXT NOT NULL,
+            created_by INTEGER REFERENCES users(id) ON DELETE SET NULL, deleted_at TEXT)""",
+        """CREATE TABLE IF NOT EXISTS team_map_reviews (
+            id INTEGER PRIMARY KEY, org_id INTEGER NOT NULL REFERENCES org_units(id) ON DELETE RESTRICT,
+            period TEXT NOT NULL, payload TEXT NOT NULL, start_action_id INTEGER REFERENCES team_map_actions(id) ON DELETE SET NULL,
+            score_snapshot TEXT NOT NULL, created_at TEXT NOT NULL, created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            deleted_at TEXT)""",
+        "CREATE INDEX IF NOT EXISTS team_map_actions_scope ON team_map_actions(org_id,deleted_at,id)",
+        "CREATE INDEX IF NOT EXISTS team_map_reviews_scope ON team_map_reviews(org_id,deleted_at,period,id)",
+    )
+    for statement in statements:
+        conn.execute(statement)
+    conn.execute("""INSERT OR IGNORE INTO module_permissions
+        (user_type_key,module_key,can_view,can_create,can_edit,can_delete,updated_at)
+        SELECT key,'team-maps',0,0,0,0,? FROM user_types""", (now_iso(),))
 
 
 def init_db():
@@ -1713,6 +1743,7 @@ def init_db():
         migrate_dynamic_user_types(conn)
         migrate_operation_permissions(conn)
         migrate_team_moments_permissions(conn)
+        create_team_map_tables(conn)
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
             admin_salt, admin_hash = make_hash("admin123")
