@@ -74,7 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -Action Gra
 - 首次 SSO 登录后只有只读权限：这是待分类保护；管理员在“用户管理”筛选“访客 / 待分类”，为账号单个或批量分配正式类型；
 - OneAccess 群组已经变化但账号团队没变：这是平滑保护；用户管理中会显示“SSO 建议团队”，由管理员确认后生效，登录本身不会自动搬迁账号和历史数据；
 - 调整团队后看不到旧讨论或会议：先在灰度数据库运行 `python scripts\migrate_org_data.py --database <db> --source <旧组织> --follow-current-users` 预览，再使用 `--apply`；不要直接手改生产数据库；
-- 其他电脑可打开页面但不能 SSO：不要使用局域网 HTTP 地址作为正式回调，应通过 HTTPS 域名和反向代理访问；
+- 其他电脑可打开页面但不能 SSO：可使用局域网 HTTP 回调；检查身份平台登记地址与系统回调配置完全一致，若有 `TEAM_LOOP_REQUIRE_HTTPS=1`，改为 `0` 后重启；
 - Windows 运行时出现 TLS/OpenSSL 错误：改用系统安装的 Python 3.10+ 启动，并确认 `python -c "import ssl; print(ssl.OPENSSL_VERSION)"` 正常。
 4. 管理员切换到用户视图进行复现；
 5. 确认前端和后端都已注册新模块权限。
@@ -124,5 +124,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -Action Gra
 - SSO 登录后总是回到首页：确认浏览器发起的是 `/api/sso/login?return_to=...`，数据库 `sso_login_states` 已迁移出 `return_to` 字段，并且静态资源版本已刷新；原组织或模块无权限时回落属于正常保护；
 - 会话 IP 全是 `127.0.0.1`：确认 Team Loop 进程启动前设置了 `TEAM_LOOP_TRUST_PROXY=1`，并确认后端仅监听 `127.0.0.1`；
 - 登录 Cookie 没有 `Secure`：检查 Nginx 是否发送 `X-Forwarded-Proto https`，以及 Team Loop 是否启用了可信代理；
-- 登录或保存返回 HTTP 426：当前请求没有经过可信 HTTPS 代理；请使用正式 HTTPS 域名，不要直接访问生产后端端口；
+- 登录或保存返回 HTTP 426：检查是否显式设置了 `TEAM_LOOP_REQUIRE_HTTPS=1`；HTTP 部署改为 `0` 后重启，使用 HTTPS 时检查可信代理配置；
 - HTTPS 出现重定向循环：不要在其他上游代理中把 HTTPS 请求错误标记为 HTTP，检查每一层 `X-Forwarded-Proto`。

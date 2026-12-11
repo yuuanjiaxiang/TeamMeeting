@@ -51,6 +51,17 @@ def main():
                     return exc.status, exc.message
                 self.fail("Callback unexpectedly succeeded")
 
+            def test_http_url_configuration(self):
+                with patch.object(http, "REQUIRE_HTTPS", False):
+                    self.assertEqual(http.validate_sso_url("http://meeting.example.com/api/sso/callback", "回调"), "http://meeting.example.com/api/sso/callback")
+                    self.assertEqual(http.validate_sso_url("http://10.0.0.5/token", "Token"), "http://10.0.0.5/token")
+                    for url in ("ftp://meeting.example.com", "http://name:secret@meeting.example.com"):
+                        with self.assertRaises(app.AppError):
+                            http.validate_sso_url(url, "地址")
+                with patch.object(http, "REQUIRE_HTTPS", True):
+                    with self.assertRaises(app.AppError):
+                        http.validate_sso_url("http://meeting.example.com/api/sso/callback", "回调")
+
             def test_concurrent_and_replayed_state(self):
                 self.seed_state("concurrent")
                 with patch.object(accounts, "sso_configuration", return_value=config), patch.object(

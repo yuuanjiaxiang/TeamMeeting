@@ -127,7 +127,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -Action Sto
 | `TEAM_LOOP_SSO_HTTP_IDLE_SECONDS` | SSO 空闲连接保留时间，默认 60 秒 |
 | `TEAM_LOOP_SSO_DISCOVERY_CACHE_SECONDS` | OIDC Discovery 缓存时间，默认 300 秒，设为 0 可禁用 |
 | `TEAM_LOOP_TRUST_PROXY` | 设为 `1` 后，仅信任来自本机代理的 `X-Forwarded-For/Proto`；Nginx 部署必须启用 |
-| `TEAM_LOOP_REQUIRE_HTTPS` | 设为 `1` 后，拒绝没有可信 HTTPS 标记的登录及所有写请求；正式部署脚本自动启用 |
+| `TEAM_LOOP_REQUIRE_HTTPS` | 设为 `1` 后，拒绝没有可信 HTTPS 标记的登录及所有写请求；默认 `0`，正式部署不再自动启用 |
 
 自定义数据盘示例：
 
@@ -151,7 +151,7 @@ python server.py --host 0.0.0.0 --port 8000
 
 所有 SSO 配置都可用 `TEAM_LOOP_<配置键大写>` 环境变量覆盖。常用项包括 `TEAM_LOOP_SSO_MODE`、`TEAM_LOOP_SSO_ISSUER_URL`、`TEAM_LOOP_SSO_AUTHORIZATION_URL`、`TEAM_LOOP_SSO_TOKEN_URL`、`TEAM_LOOP_SSO_USERINFO_URL`、`TEAM_LOOP_SSO_CLIENT_ID`、`TEAM_LOOP_SSO_CLIENT_SECRET`、`TEAM_LOOP_SSO_REDIRECT_URI`、`TEAM_LOOP_SSO_USERNAME_CLAIM` 和 `TEAM_LOOP_SSO_AUTO_LOGIN`。管理员已知三个地址时，在系统配置中选择“手动 OAuth2”，依次填写“OAuth2 认证地址、Access Token 地址、UserInfo 地址”；界面文案变化不会改变这些环境变量键。
 
-生产 SSO 必须通过 HTTPS 域名访问，反向代理需原样转发 Cookie 和 `/api/sso/*`。身份平台和 Team Loop 服务器时间应保持同步。项目优先使用系统安装的 Python 3.10+；若运行时缺少可用的 TLS/OpenSSL，OAuth2 HTTPS 请求将无法工作。
+生产 SSO 支持 HTTP 或 HTTPS 域名访问，反向代理需原样转发 Cookie 和 `/api/sso/*`。身份平台和 Team Loop 服务器时间应保持同步。项目优先使用系统安装的 Python 3.10+；若运行时缺少可用的 TLS/OpenSSL，OAuth2 HTTPS 请求将无法工作。
 
 SSO 的 Discovery、Token 和 UserInfo 请求默认复用按身份平台域名隔离的连接池。连接池会读取 Windows/进程代理配置；HTTPS 身份平台可通过常见的 HTTP 企业代理建立 CONNECT 隧道，`NO_PROXY` 继续生效。约 100 人同时使用时建议先保留每个 Origin 32 条连接；只有身份平台响应稳定且监控确认池等待明显时才上调，最大值受限为 128。修改连接参数后运行 `python scripts\sso_pool_smoke_test.py`。
 
@@ -208,7 +208,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 `
   -HostAddress 127.0.0.1
 ```
 
-`deploy.ps1` 对正式进程自动设置 `TEAM_LOOP_TRUST_PROXY=1` 和 `TEAM_LOOP_REQUIRE_HTTPS=1`；灰度进程保持本机 HTTP，方便在 8001 端口验收。若绕过部署脚本自行注册 Windows 服务，必须显式设置这两个变量，并确保后端只监听回环地址。
+`deploy.ps1` 的正式迁移设置 `TEAM_LOOP_TRUST_PROXY=1`；HTTPS 限制默认关闭，`TEAM_LOOP_REQUIRE_HTTPS=1` 可显式开启；灰度进程保持本机 HTTP，方便在 8001 端口验收。若绕过部署脚本自行注册 Windows 服务，按实际代理和传输需求设置这两个变量，并确保后端只监听回环地址。
 
 ### 10.3 生成并启动 Nginx 配置
 

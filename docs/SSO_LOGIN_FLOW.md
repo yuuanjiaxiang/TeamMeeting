@@ -17,7 +17,7 @@ Discovery 模式从 `{issuer}/.well-known/openid-configuration` 获取认证、T
 | `sso_userinfo_url` | 空 | Manual UserInfo 地址 |
 | `sso_client_id` | 空 | 身份平台分配的 Client ID |
 | `sso_client_secret` | 空 | 优先使用 `TEAM_LOOP_SSO_CLIENT_SECRET`；API 不回显 |
-| `sso_redirect_uri` | 空 | 正式域名必须填写 `https://域名/api/sso/callback` |
+| `sso_redirect_uri` | 空 | 填写实际 HTTP 或 HTTPS 回调，例如 `http://域名/api/sso/callback`，与身份平台完全一致 |
 | `sso_scopes` | `openid profile email` | OneAccess 需包含 `get_user_info` |
 | `sso_username_claim` | `preferred_username` | 工号字段；OneAccess 使用 `userName` |
 | `sso_display_name_claim` | `name` | 姓名字段 |
@@ -58,3 +58,5 @@ Sicarrier（`heds.sicarrier.com/saaslogin1/oauth2`，Issuer 为 `uniportal.sicar
 UserInfo 查询串含 Token，所有 UserInfo 重定向均拒绝。应用错误提示隐藏 Token；部署代理和身份平台的访问日志也应屏蔽查询串。不要复制带 Token 的完整 URL。
 
 运行 `python scripts/sso_smoke_test.py --profile sicarrier` 验证兼容模式及新回调路径。本地模拟测试不能代替企业平台实际联调。
+
+HTTP 部署：默认无需启用 HTTPS。已配置强制策略的进程请设置 `TEAM_LOOP_REQUIRE_HTTPS=0` 后重启。同步把身份平台和系统的回调地址改为实际 HTTP 地址（端口与路径必须一致）；否则仍可能跳到旧 HTTPS 地址。HTTP 回调会签发可在 HTTP 使用的会话 Cookie；HTTPS 回调仍保留 Secure 标记。

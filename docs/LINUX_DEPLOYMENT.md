@@ -30,13 +30,13 @@ tail -f data/deploy/runtime/production.log
 
 ## HTTPS 与反向代理
 
-正式模式默认要求 HTTPS 登录和写操作。Nginx 终止 TLS 后代理至 `127.0.0.1:8000`，发送 `Host`、`X-Forwarded-Proto`、`X-Forwarded-For`，启动正式服务时设置 `TEAM_LOOP_TRUST_PROXY=1`。不要将后台端口直接暴露到公网。已有 SSO 配置保持不变，回调使用正式 HTTPS 域名。
+正式模式默认允许 HTTP 登录、SSO 回调和写操作，不再强制 HTTPS。Nginx 终止 TLS 后代理至 `127.0.0.1:8000`，发送 `Host`、`X-Forwarded-Proto`、`X-Forwarded-For`，启动正式服务时设置 `TEAM_LOOP_TRUST_PROXY=1`。不要将后台端口直接暴露到公网。SSO 回调可使用 HTTP，例如 `http://你的域名/api/sso/callback`，须与身份平台登记地址和系统配置完全一致。
 
 ```bash
 TEAM_LOOP_TRUST_PROXY=1 bash start_server.sh
 ```
 
-本机开发用 `start_hot_server.sh`。隔离测试需要直接 HTTP 时可显式设置 `TEAM_LOOP_REQUIRE_HTTPS=0`，正式公网部署应保留默认 HTTPS 要求。
+本机开发用 `start_hot_server.sh`。`TEAM_LOOP_REQUIRE_HTTPS=0` 允许 HTTP（默认），设为 `1` 可显式启用 HTTPS 限制；已有服务若设置为 `1`，需改为 `0` 后重启。
 
 生成 Linux Nginx `conf.d` 配置（不覆盖或重启已运行的 Nginx）：
 
@@ -105,3 +105,5 @@ sudo journalctl -u team-loop-thanks-analysis.service
 ```
 
 定时器使用 `Persistent=true`，机器在执行时间关机时会在恢复后补跑。需要每天更新时，先停用每周 timer，再安装并启用 `team-loop-thanks-analysis-daily.timer`，同样为北京时间 09:00；不要同时启用两种频率。脚本只分析本机感谢记录，不请求外部模型；缺少有效缓存时页面也能即时分析。跨组织榜单仍按接收者直属组织和发送者祖先关系计算。
+
+已有实例切换为 HTTP：更新代码后执行 `TEAM_LOOP_REQUIRE_HTTPS=0 bash restart_server.sh`，并将系统和身份平台回调地址配置为同一个 `http://域名:端口/api/sso/callback`（也支持现有 `/api/auth/oauth/callback` 路径）。若服务由 systemd 管理，应在 unit 的 Environment 中设为 `0`，再 reload/restart。Nginx 若原先配置 80 跳转 443，需同时改用 HTTP 代理配置；程序更新不会自动重载外部 Nginx。

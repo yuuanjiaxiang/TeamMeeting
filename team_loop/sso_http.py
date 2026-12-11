@@ -11,6 +11,7 @@ from urllib.request import getproxies, proxy_bypass
 
 from .common import AppError
 from .config import (
+    REQUIRE_HTTPS,
     SSO_DISCOVERY_CACHE_SECONDS,
     SSO_HTTP_IDLE_SECONDS,
     SSO_HTTP_POOL_SIZE,
@@ -27,7 +28,7 @@ def validate_sso_url(value, label):
     local_hosts = {"127.0.0.1", "localhost", "::1"}
     if not parsed.hostname or parsed.scheme not in ("http", "https"):
         raise AppError(400, f"{label}不是合法的 HTTP 地址")
-    if parsed.scheme != "https" and parsed.hostname.lower() not in local_hosts:
+    if REQUIRE_HTTPS and parsed.scheme != "https" and parsed.hostname.lower() not in local_hosts:
         raise AppError(400, f"{label}必须使用 HTTPS")
     if parsed.username or parsed.password:
         raise AppError(400, f"{label}不能包含账号或密码")

@@ -113,6 +113,7 @@ def start_server(handler):
 
 def main():
     parser = argparse.ArgumentParser(description="Run an isolated OAuth2 SSO integration smoke test")
+    parser.add_argument("--environment", choices=("gray", "production"), default="gray")
     parser.add_argument("--profile", choices=("standard", "sicarrier"), default="standard")
     args = parser.parse_args()
     FakeOAuth2Handler.profile = args.profile
@@ -120,7 +121,8 @@ def main():
         os.environ["TEAM_LOOP_DB_PATH"] = str(Path(temporary_directory) / "sso-smoke.db")
         os.environ["TEAM_LOOP_DATA_DIR"] = temporary_directory
         os.environ["TEAM_LOOP_BACKUP_DIR"] = str(Path(temporary_directory) / "backups")
-        os.environ["TEAM_LOOP_ENV"] = "gray"
+        os.environ["TEAM_LOOP_ENV"] = args.environment
+        os.environ.pop("TEAM_LOOP_REQUIRE_HTTPS", None)
         sys.path.insert(0, str(ROOT))
         import server as app
 

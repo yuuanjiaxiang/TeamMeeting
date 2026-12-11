@@ -113,7 +113,7 @@ function Invoke-Migration([string]$ReleasePath, [string]$DatabasePath, [string]$
         $env:TEAM_LOOP_RELEASE = $ReleaseId
         if ($Environment -eq "production") {
             $env:TEAM_LOOP_TRUST_PROXY = "1"
-            $env:TEAM_LOOP_REQUIRE_HTTPS = "1"
+            $env:TEAM_LOOP_REQUIRE_HTTPS = if ($oldRequireHttps) { $oldRequireHttps } else { "0" }
         } else {
             $env:TEAM_LOOP_TRUST_PROXY = "0"
             $env:TEAM_LOOP_REQUIRE_HTTPS = "0"
@@ -216,7 +216,7 @@ function Start-Environment(
         database = $DatabasePath
         host = $HostAddress
         port = $Port
-        https_required = ($Environment -eq "production")
+        https_required = (([string]$env:TEAM_LOOP_REQUIRE_HTTPS).Trim().ToLowerInvariant() -in @("1", "true", "yes", "on"))
         pid = $process.Id
         started_at = (Get-Date).ToString("o")
     }
