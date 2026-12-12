@@ -601,6 +601,8 @@ class RequestHandlerMixin:
     def route_api(self, method, path, query):
         if self.module_for_path(path) == "team-maps":
             return self.route_team_maps(method, path.strip("/").split("/")[2:], query)
+        if path == "/api/admin/feedback" and method == "GET":
+            return self.admin_feedback(query)
         if path == "/api/feedback" and method in {"GET", "POST"}:
             return self.feedback(method)
         if path == "/api/health" and method == "GET":

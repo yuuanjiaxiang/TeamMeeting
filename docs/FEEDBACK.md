@@ -2,8 +2,7 @@
 
 The right-edge question button expands on hover or keyboard focus. Click to
 submit a title and description, or read the latest 100 personal submissions.
-Login is required. Records are private to their author; this first version does
-not provide an administrator triage interface or workflow status transitions.
+Login is required. Personal history is author-only. Administrators can open 系统配置中心 → 反馈管理 to search all submissions across teams, newest first. This view is read-only.
 
 Implementation is isolated in `static/feedback.js`,
 `team_loop/handlers/feedback.py`, and the `system_feedback` table. Normal database
