@@ -386,7 +386,7 @@ class RequestHandlerMixin:
         self.end_headers()
 
     def send_backup_file(self, query):
-        self.require_admin()
+        self.require_atlas_root()
         filename = (query.get("file") or [""])[0]
         if not filename or "/" in filename or "\\" in filename or not filename.endswith(".db"):
             raise AppError(400, "备份文件名不合法")
@@ -600,7 +600,7 @@ class RequestHandlerMixin:
 
     def route_api(self, method, path, query):
         if self.module_for_path(path) == "team-maps":
-            return self.route_team_maps(method, path.strip("/").split("/")[2:])
+            return self.route_team_maps(method, path.strip("/").split("/")[2:], query)
         if path == "/api/feedback" and method in {"GET", "POST"}:
             return self.feedback(method)
         if path == "/api/health" and method == "GET":

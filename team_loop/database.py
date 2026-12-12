@@ -1778,3 +1778,5 @@ def init_db():
         seed_morning_items(conn)
         seed_morning_history_samples(conn)
         sync_members_with_users(conn)
+        from .atlas_access import install as install_atlas
+        install_atlas(conn)

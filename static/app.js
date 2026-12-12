@@ -119,7 +119,7 @@ const pages = [
   ["members", "👥", "团队成员", "先看人，再看事。成员档案、职责和团队讨论都在这里。"],
   ["moments", "◈", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
   ["dashboard", "⌂", "工作台", "快速查看团队本周重点数据。"],
-  ["team-maps", "", "四张地图", "从团队总览进入填报、诊断与推进。"],
+  ["team-maps", "", "四张地图", "业务、组织、人才与氛围"],
   ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
   ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
   ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
@@ -398,7 +398,7 @@ function isGuest() {
 }
 
 function canAccessPage(id) {
-  if (id === "team-maps" && isGuest()) return false;
+  if (id === "team-maps") return !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
   if (state.permissionPreview) return state.permissionPreview.modules.includes(id);
   if (isGuest()) return Array.isArray(state.permissions?.modules) && state.permissions.modules.includes(id);
   if (isAdminView()) return true;
@@ -413,6 +413,7 @@ function canManageLinks() {
 }
 
 function canOperate(moduleKey, action = "view") {
+  if (moduleKey === "team-maps") return canAccessPage(moduleKey) && Boolean(state.permissions?.operations?.[moduleKey]?.[action]);
   if (state.permissionPreview) return Boolean(state.permissionPreview.operations?.[moduleKey]?.[action]);
   if (isAdminAccount()) return true;
   const operations = state.permissions?.operations;
@@ -736,7 +737,11 @@ function renderPageToolbar(id = state.currentPage) {
   const showDateFilter = dateFilterPages.has(id);
   toolbar.classList.toggle("toolbar-compact", !showDateFilter);
   if (periodControls) periodControls.classList.toggle("hidden", !showDateFilter);
-  $("#openTeamMapsShortcut")?.classList.toggle("hidden", id === "team-maps" || canAccessPage("dashboard") || !canAccessPage("team-maps"));
+  $("#memberAtlasTabs").classList.toggle("hidden", !["members","team-maps"].includes(id) || !canAccessPage("team-maps"));
+  $$("[data-member-tab]").forEach(b => {
+    b.hidden = !canAccessPage(b.dataset.memberTab);
+    b.setAttribute("aria-current", b.dataset.memberTab === id ? "page" : "false");
+  });
 }
 
 function applyAuthView() {
@@ -772,7 +777,6 @@ function applyAuthView() {
   $$(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdminView()));
   $("#forumCreateButton")?.classList.toggle("hidden", guest || !canOperate("members", "create"));
   $("#momentCreateButton")?.classList.toggle("hidden", guest || !canOperate("moments", "create"));
-  $("#teamMapsEntry")?.classList.toggle("hidden", !canAccessPage("team-maps"));
   $$('[data-forum-create-open]').forEach((button) => button.classList.toggle("hidden", guest || !canOperate("members", "create")));
   $("#forumMineButton")?.classList.toggle("hidden", guest);
   $$('[data-admin-category]').forEach((option) => {
@@ -862,8 +866,8 @@ async function syncAuthState(force = false) {
 
 function renderNav() {
   $("#nav").innerHTML = pages
-    .filter(([id]) => id !== "team-maps" && canAccessPage(id))
-    .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id ? "active" : ""}" data-page="${id}"><span>${icon}</span>${title}</button>`)
+    .filter(([id]) => id !== "team-maps" && (canAccessPage(id) || id === "members" && canAccessPage("team-maps")))
+    .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id || id === "members" && state.currentPage === "team-maps" ? "active" : ""}" data-page="${id === "members" && !canAccessPage(id) ? "team-maps" : id}"><span>${icon}</span>${title}</button>`)
     .join("");
   requestAnimationFrame(() => {
     const nav = $("#nav");
@@ -6394,9 +6398,7 @@ function bindEvents() {
     setSidebarAccountExpanded(expanded);
   });
 
-  for (const id of ["openTeamMapsBtn", "openTeamMapsShortcut"]) {
-    document.getElementById(id).addEventListener("click", () => openTeamMapsRelatedPage("team-maps"));
-  }
+  $$("[data-member-tab]").forEach(b => b.addEventListener("click", () => openTeamMapsRelatedPage(b.dataset.memberTab)));
   $("#refreshBtn").addEventListener("click", () => refreshAll().catch((error) => toast(error.message)));
   $("#momentCreateButton")?.addEventListener("click", () => openMomentModal());
   $("#momentYearFilter")?.addEventListener("change", (event) => {

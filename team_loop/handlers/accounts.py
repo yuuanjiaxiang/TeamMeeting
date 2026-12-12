@@ -1,4 +1,5 @@
 from ..permissions import *
+from ..atlas_access import is_root as atlas_root, protect_identities
 
 
 class AccountsHandlerMixin:
@@ -527,6 +528,8 @@ class AccountsHandlerMixin:
             )
         permission_map = {}
         for permission in permissions:
+            if permission["module_key"] == "team-maps":
+                continue
             permission_map.setdefault(permission["user_type_key"], {})[permission["module_key"]] = {
                 "view": bool(permission["can_view"]),
                 "create": bool(permission["can_create"]),
@@ -548,7 +551,7 @@ class AccountsHandlerMixin:
                     "SELECT display_name FROM users WHERE user_type=? AND active=1 ORDER BY display_name LIMIT 8",
                     (user_type["key"],),
                 ).fetchall()]
-        return {"types": types, "modules": MODULE_CATALOG}
+        return {"types": types, "modules": [module for module in MODULE_CATALOG if module["key"] != "team-maps"]}
 
     def normalize_user_type_participation(self, type_key, raw_participation, current=None):
         current = current or {}
@@ -564,6 +567,9 @@ class AccountsHandlerMixin:
             raise AppError(400, "操作权限格式不正确")
         normalized = {}
         for module in MODULE_KEYS:
+            if module == "team-maps":
+                normalized[module] = dict.fromkeys(PERMISSION_ACTIONS, False)
+                continue
             actions = raw_permissions.get(module) or {}
             if not isinstance(actions, dict):
                 actions = {}
@@ -599,6 +605,8 @@ class AccountsHandlerMixin:
             ).fetchall()]
         changed = []
         for module in MODULE_CATALOG:
+            if module["key"]=="team-maps":
+                continue
             before = existing.get(module["key"], {action: False for action in PERMISSION_ACTIONS})
             after = normalized[module["key"]]
             for action in PERMISSION_ACTIONS:
@@ -924,6 +932,8 @@ class AccountsHandlerMixin:
                 raise AppError(404, "团队层级不存在")
             merged = {**dict(current), **data}
             payload = self.normalize_org_payload(conn, merged, org_unit_id)
+            if payload["parent_id"] != current["parent_id"] and not atlas_root(conn, admin):
+                raise AppError(403, "移动团队会改变地图授权范围，仅根管理员可操作")
             conn.execute(
                 """
                 UPDATE org_units
@@ -1076,6 +1086,8 @@ class AccountsHandlerMixin:
             raise AppError(400, "请选择可分配的用户类型")
         placeholders = ",".join("?" for _ in user_ids)
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, admin, user_ids)
             target_type = conn.execute(
                 "SELECT key, name FROM user_types WHERE key=? AND active=1",
                 (user_type,),
@@ -1126,6 +1138,8 @@ class AccountsHandlerMixin:
             raise AppError(400, "请至少选择一个账号")
         placeholders = ",".join("?" for _ in user_ids)
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, admin, user_ids)
             unit = conn.execute("SELECT id, name FROM org_units WHERE id=? AND active=1", (org_unit_id,)).fetchone()
             if not unit:
                 raise AppError(404, "目标团队不存在")
@@ -1153,6 +1167,8 @@ class AccountsHandlerMixin:
             raise AppError(400, "单次最多调整 200 个账号")
         placeholders = ",".join("?" for _ in user_ids)
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, admin, user_ids)
             assignments = rows_to_list(
                 conn.execute(
                     f"""
@@ -1218,6 +1234,8 @@ class AccountsHandlerMixin:
         placeholders = ",".join("?" for _ in user_ids)
         deleted_at = now_iso()
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, admin, user_ids)
             users = rows_to_list(
                 conn.execute(
                     f"SELECT id, username, display_name FROM users WHERE active=1 AND id IN ({placeholders})",
@@ -1318,6 +1336,10 @@ class AccountsHandlerMixin:
             raise AppError(400, "没有可更新字段")
         values.append(user_id)
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, admin, [user_id])
+            if atlas_root(conn, admin) and admin["id"] == user_id and (data.get("role", "admin") != "admin" or not data.get("active", 1)):
+                raise AppError(400, "不能停用或降级根管理员")
             if "username" in data:
                 duplicate = conn.execute(
                     "SELECT id FROM users WHERE username=? AND id<>?",
@@ -1357,6 +1379,8 @@ class AccountsHandlerMixin:
         if user_id == current_user["id"]:
             raise AppError(400, "不能删除当前登录账号")
         with connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            protect_identities(conn, current_user, [user_id])
             user = conn.execute("SELECT id, username, display_name, active FROM users WHERE id=?", (user_id,)).fetchone()
             if not user:
                 raise AppError(404, "用户不存在")

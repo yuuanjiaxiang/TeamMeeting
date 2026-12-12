@@ -17,6 +17,7 @@
 ## Gray verification
 
 - Check `/api/health` reports `environment=gray` and `database=ok`.
+- On `feat/four-maps`, run `python scripts/team_maps_smoke_test.py` and verify that only the root can manage grants. Check the position tree, employee drill-down, private revisions, and revocation. After restoring a snapshot, recheck revoked grants before reopening access.
 - Test success, invalid input, repeat action, and permission failure.
 - Run `scripts/safety_feature_test.py` when sessions, permissions, participation scopes, optimistic writes, or shifts changed.
 - Verify bulk account-type changes and confirm excluded users disappear only from current business lists while history remains.

@@ -336,4 +336,4 @@ Linux 运行入口为 `deploy.sh` 和 `scripts/linux_service.py`，默认独立�
 
 Thank You 内容分析独立在 `team_loop/thanks_insights.py` 与 `static/thanks-insights.js`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。周任务由 `run_thanks_analysis.sh` / systemd timer 调用 `scripts/thanks_analysis.py`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，手机浮层不能超出视口。
 
-四张地图是通过工作台进入的独立页面。路由、权限与数据约束见[四张地图](TEAM_MAPS.md)。
+四张地图是团队成员页旁的授权工作区。地图权限独立于用户类型，并按账号、地图、组织和操作逐次检查。路由、表和回归入口见[四张地图](TEAM_MAPS.md)。

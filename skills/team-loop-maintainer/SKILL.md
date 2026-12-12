@@ -50,6 +50,7 @@ Use these references conditionally:
 
 ### Permissions
 
+- On `feat/four-maps`, follow `docs/TEAM_MAPS.md`. Never use the administrator role or user-type module flags as a substitute for the per-account atlas allowlist. Verify position-to-employee links, private conversation revisions, and revocation within an existing session. Do not import legacy scores into employee histories.
 - Treat frontend visibility as presentation only.
 - Enforce admin, ownership, module, and action permissions in the relevant `team_loop/handlers/` domain module.
 - Register new modules in `MODULE_CATALOG`, initial permissions, `module_for_path()`, frontend `pages`, and loaders.
@@ -109,6 +110,7 @@ Run at minimum:
 
 ```powershell
 python -m compileall -q server.py team_loop scripts
+python scripts\team_maps_smoke_test.py
 python scripts\process_flow_smoke_test.py
 python scripts\organization_scope_smoke_test.py
 python scripts\sso_smoke_test.py

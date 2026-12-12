@@ -1,243 +1,122 @@
-"""Four maps workspace. Existing identities and organization scope are authoritative."""
-import datetime as dt
-import re
+"""Account-scoped four-map API, deliberately independent of role/module grants."""
+import json
 
+from ..atlas_access import Access, MAPS, eligible, is_root, session_access
+from ..atlas_records import KINDS, members, num, pick, save, unpack, visible_record
+from ..atlas_views import outline, public_org, view
 from ..common import AppError, connect, now_iso, read_json
-from ..database import write_audit
-from ..team_maps import (
-    ACTIONS, CLIMATE, MAPS, PRIORITIES, STATES, calculate, clean_map, clean_profile,
-    clean_text, decode, encode, member_value, object_value, option, quarter_today, schema,
-)
+from ..database import organization_rows, write_audit
+
+SAFE_USER = "id,username,display_name,role,active,user_type,classification_pending,org_unit_id"
+
+
+def require_root(conn, user):
+    if not is_root(conn,user):
+        raise AppError(403,"只有根管理员可以执行此操作")
+
+
+def grant_list(conn, a):
+    return {"grants":[dict(r) for r in conn.execute("SELECT * FROM atlas_grants ORDER BY user_id,org_id,map_key")],
+            "users":[dict(r) for r in conn.execute("""SELECT id,username,display_name,org_unit_id,active FROM users
+                WHERE (active=1 AND classification_pending=0 AND user_type!='guest' OR id IN
+                (SELECT user_id FROM atlas_grants)) AND id!=? ORDER BY display_name,username""",(a.user["id"],))],
+            "orgs":[public_org(o) for o in a.units.values()]}
+
+
+def set_grant(conn,a,b):
+    uid, org = num(b.get("user_id")), num(b.get("org_id"))
+    user = conn.execute(f"SELECT {SAFE_USER} FROM users WHERE id=?",(uid,)).fetchone()
+    if not user or not eligible(dict(user)) or uid==a.user["id"] or org not in a.units:
+        raise AppError(400,"请选择已分类的有效账号和团队，根账号不需要授权")
+    key = pick(b.get("map_key"), (*MAPS,"all"))
+    mode = pick(b.get("mode"), ("read","edit","self"))
+    tree = b.get("subtree",False)
+    if type(tree) not in (bool,int) or tree not in (0,1):
+        raise AppError(400,"组织范围无效")
+    if mode=="self" and (key!="talent" or org!=user["org_unit_id"] or tree):
+        raise AppError(400,"本人填报只能授权人才地图和账号直属团队，不含下级")
+    old = conn.execute("SELECT * FROM atlas_grants WHERE user_id=? AND org_id=? AND map_key=?", (uid,org,key)).fetchone()
+    version = num(b.get("version",0),"版本",True)
+    if (old["version"] if old else 0)!=version:
+        raise AppError(409,"授权已变化，请重新打开白名单")
+    if old:
+        conn.execute("UPDATE atlas_grants SET mode=?,subtree=?,updated_at=?,version=version+1 WHERE id=?",
+                     (mode,int(tree),now_iso(),old["id"]))
+        gid = old["id"]
+    else:
+        gid = conn.execute("""INSERT INTO atlas_grants(user_id,org_id,map_key,mode,subtree,granted_by,updated_at)
+                    VALUES(?,?,?,?,?,?,?)""",(uid,org,key,mode,int(tree),a.user["id"],now_iso())).lastrowid
+    write_audit(conn,a.user,"atlas.grant","atlas_grant",gid,"更新地图授权",
+                dict(target=uid,org=org,map=key,mode=mode,subtree=bool(tree)))
+    return dict(id=gid,version=version+1)
 
 
 class TeamMapsHandlerMixin:
-    def route_team_maps(self, method, parts):
+    def require_atlas_root(self):
         user = self.current_user()
-        action = {"GET": "view", "POST": "create", "PATCH": "edit", "DELETE": "delete"}.get(method)
-        if action is None:
-            raise AppError(405, "不支持此操作")
-        self.require_module(user, "team-maps", action)
-        body = {} if method == "GET" else self.team_maps_body()
         with connect() as conn:
-            if method != "GET":
-                conn.execute("BEGIN IMMEDIATE")
-            context = self.organization_context(conn, user)
-            team = context["selected"]
-            requested = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower()
-            if requested.startswith("org/"):
-                requested = requested[4:]
-            if not team or (requested and requested != team["path"].strip("/").lower()):
-                raise AppError(403, "当前账号无权访问该团队")
-            team_id = team["id"]
-            if method == "GET" and parts == ["compare"]:
-                accessible = context["accessible"]
-                values = self.team_maps_data(conn, [item["id"] for item in accessible])
-                teams = []
-                for item in accessible:
-                    bundle = values[item["id"]]
-                    business = bundle["documents"].get("business", {})
-                    member_ratings = {rating: sum(list(p["profile"].get("matrix", {}).values()).count(rating)
-                                                   for p in bundle["members"]) for rating in ("green", "yellow", "red")}
-                    teams.append(dict(team=item, summary=bundle["summary"], ratings=member_ratings,
-                                      positioning=business.get("mission", {}).get("audience", ""),
-                                      goals=business.get("goals", []), challenges=business.get("challenges", []),
-                                      risk_people=[dict(id=p["id"], name=p["name"], title=p["title"])
-                                                   for p in bundle["members"] if p["profile"].get("risk") == "high"],
-                                      action_states={status: sum(a["status"] == status for a in bundle["initiatives"])
-                                                     for status in STATES}))
-                return {"teams": sorted(teams, key=lambda row: (-row["summary"]["score"], row["team"]["id"]))}
-            if method == "GET" and not parts:
-                return {"team": team, "schema": schema(), **self.team_maps_data(conn, [team_id])[team_id]}
-            if method != "GET" and body.get("team_id") != team_id:
-                raise AppError(403, "请在当前团队页面提交")
-            if len(parts) == 2 and parts[0] == "documents" and method == "PATCH":
-                self.team_maps_save_document(conn, team_id, user, parts[1], object_value(body.get("data")))
-            elif len(parts) == 2 and parts[0] == "people" and method == "PATCH":
-                self.team_maps_save_profile(conn, team_id, user, self.team_maps_id(parts[1]), object_value(body.get("data")))
-            elif parts == ["actions"] and method == "POST":
-                self.team_maps_save_action(conn, team_id, user, body)
-            elif len(parts) == 2 and parts[0] in ("actions", "reviews") and method == "DELETE":
-                self.team_maps_delete(conn, team_id, user, parts[0], self.team_maps_id(parts[1]))
-            elif len(parts) == 2 and parts[0] == "actions" and method == "PATCH":
-                self.team_maps_save_action(conn, team_id, user, body, self.team_maps_id(parts[1]))
-            elif parts == ["reviews"] and method == "POST":
-                self.team_maps_save_review(conn, team_id, user, body)
-            else:
-                raise AppError(404, "四张地图接口不存在")
-            return {"team": team, **self.team_maps_data(conn, [team_id])[team_id]}
+            require_root(conn,user)
+        return user
 
-    def team_maps_body(self):
-        try:
-            size = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= size <= 512 * 1024:
-                raise AppError(413, "内容超过 512 KiB")
-            return object_value(read_json(self))
-        except (ValueError, UnicodeError):
-            raise AppError(400, "请求数据无法读取") from None
-
-    @staticmethod
-    def team_maps_id(value):
-        if not re.fullmatch(r"[1-9][0-9]{0,17}", value):
-            raise AppError(404, "记录不存在")
-        return int(value)
-
-    @staticmethod
-    def team_maps_members(conn, team_ids):
-        marks = ",".join("?" for _ in team_ids)
-        return conn.execute(f"""
-            SELECT m.id, m.user_id, m.name, COALESCE(m.title,'') AS title,
-                   COALESCE(m.responsibilities,'') AS responsibilities, u.org_unit_id, p.payload
-            FROM members m JOIN users u ON u.id=m.user_id
-            LEFT JOIN user_types t ON t.key=u.user_type
-            LEFT JOIN team_map_people p ON p.member_id=m.id
-            WHERE m.active=1 AND u.active=1 AND COALESCE(t.include_in_members,1)=1
-              AND u.org_unit_id IN ({marks})
-            ORDER BY CASE WHEN m.sort_order=0 THEN m.id ELSE m.sort_order END, m.id
-        """, team_ids).fetchall()
-
-    def team_maps_data(self, conn, team_ids):
-        bundles = {key: dict(documents={}, updated={}, members=[], initiatives=[], reviews=[]) for key in team_ids}
-        if not team_ids:
-            return bundles
-        marks = ",".join("?" for _ in team_ids)
-        for row in conn.execute(f"""
-            SELECT d.*, u.display_name AS editor FROM team_map_documents d
-            LEFT JOIN users u ON u.id=d.updated_by WHERE d.org_id IN ({marks})
-        """, team_ids):
-            bundle = bundles[row["org_id"]]
-            bundle["documents"][row["section"]] = decode(row["payload"])
-            bundle["updated"][row["section"]] = dict(at=row["updated_at"], by=row["editor"])
-        for row in self.team_maps_members(conn, team_ids):
-            member = dict(row)
-            member["profile"] = decode(member.pop("payload"))
-            bundles[row["org_unit_id"]]["members"].append(member)
-        for row in conn.execute(f"""
-            SELECT id, org_id, map_key, content, member_id, owner_name, due_date, priority, status, acceptance,
-                   link_key, updated_at FROM team_map_actions WHERE org_id IN ({marks}) AND deleted_at IS NULL
-            ORDER BY id DESC
-        """, team_ids):
-            bundles[row["org_id"]]["initiatives"].append(dict(row))
-        for row in conn.execute(f"""
-            SELECT id, org_id, period, payload, start_action_id, score_snapshot, created_at
-            FROM team_map_reviews WHERE org_id IN ({marks}) AND deleted_at IS NULL ORDER BY period DESC,id DESC
-        """, team_ids):
-            record = dict(row)
-            record["data"] = decode(record.pop("payload"))
-            record["score_snapshot"] = decode(record["score_snapshot"])
-            bundles[row["org_id"]]["reviews"].append(record)
-        for bundle in bundles.values():
-            bundle["summary"] = calculate(bundle["documents"], bundle["members"], bundle["initiatives"], bundle["reviews"])
-        return bundles
-
-    def team_maps_log(self, conn, user, org_id, verb, entity_id=None, section=None):
-        write_audit(conn, user, "team_maps." + verb, "team_maps", entity_id, "四张地图",
-                    {"org_id": org_id, "section": section}, self.client_address[0])
-
-    def team_maps_save_document(self, conn, org_id, user, section, data):
-        if section in MAPS:
-            roster = {row["id"] for row in self.team_maps_members(conn, [org_id])}
-            old = conn.execute("SELECT payload FROM team_map_documents WHERE org_id=? AND section=?", (org_id, section)).fetchone()
-            cleaned = clean_map(section, data, roster, decode(old[0]) if old else {})
-        elif section == "diagnosis":
-            answers = object_value(data.get("answers", {}))
-            cleaned = {"answers": {str(i): clean_text(answers.get(str(i), ""), 4000) for i in range(1, 13)}}
-        elif section == "checklist":
-            cleaned = {}
-            for key, _, _ in ACTIONS:
-                row = object_value(data.get(key, {}))
-                status = option(row.get("status", "todo"), {"todo", "doing", "done"})
-                cleaned[key] = dict(status=status, note=clean_text(row.get("note", ""), 2000))
-        else:
-            raise AppError(404, "地图不存在")
-        conn.execute("""
-            INSERT INTO team_map_documents(org_id,section,payload,updated_by,updated_at) VALUES(?,?,?,?,?)
-            ON CONFLICT(org_id,section) DO UPDATE SET payload=excluded.payload,
-                updated_by=excluded.updated_by, updated_at=excluded.updated_at
-        """, (org_id, section, encode(cleaned), user["id"], now_iso()))
-        self.team_maps_log(conn, user, org_id, "document.save", section=section)
-
-    def team_maps_save_profile(self, conn, org_id, user, member_id, data):
-        roster = {row["id"] for row in self.team_maps_members(conn, [org_id])}
-        member_value(member_id, roster, required=True)
-        conn.execute("""
-            INSERT INTO team_map_people(member_id,payload,updated_by,updated_at) VALUES(?,?,?,?)
-            ON CONFLICT(member_id) DO UPDATE SET payload=excluded.payload,
-                updated_by=excluded.updated_by, updated_at=excluded.updated_at
-        """, (member_id, encode(clean_profile(data)), user["id"], now_iso()))
-        self.team_maps_log(conn, user, org_id, "profile.save", member_id)
-
-    def team_maps_save_action(self, conn, org_id, user, data, key=None):
-        previous = {}
-        if key is not None:
-            row = conn.execute("SELECT * FROM team_map_actions WHERE org_id=? AND id=? AND deleted_at IS NULL", (org_id, key)).fetchone()
-            if not row:
-                raise AppError(404, "当前团队的举措不存在")
-            previous = dict(row)
-        values = {**previous, **data}
-        roster = {p["id"]: p["name"] for p in self.team_maps_members(conn, [org_id])}
-        owner = member_value(values.get("member_id"), set(roster) | {previous.get("member_id")})
-        name = roster.get(owner, previous.get("owner_name", "")) if owner is not None else ""
-        content = clean_text(values.get("content", ""), 400)
-        if not content:
-            raise AppError(400, "请填写举措内容")
-        due = clean_text(values.get("due_date", ""), 10)
-        if due:
+    def route_team_maps(self,method,parts,query):
+        actor = self.current_user()
+        body = {}
+        if method!="GET":
             try:
-                if dt.date.fromisoformat(due).isoformat() != due:
-                    raise ValueError()
-            except ValueError:
-                raise AppError(400, "截止日期不正确") from None
-        link = clean_text(values.get("link_key", ""), 30)
-        links = {""} | {f"T{i}" for i in range(1, 4)} | {f"K{i}" for i in range(1, 4)}
-        links |= {f"C{i}" for i in range(1, len(CLIMATE) + 1)} | {f"M{i}" for i in roster}
-        if link not in links and link != previous.get("link_key"):
-            raise AppError(400, "关联项不属于当前团队")
-        record = (option(values.get("map_key"), MAPS), content, owner, name, due,
-                  option(values.get("priority", "normal"), PRIORITIES), option(values.get("status", "todo"), STATES),
-                  clean_text(values.get("acceptance", ""), 2000), link, now_iso())
-        if key is None:
-            key = conn.execute("""
-                INSERT INTO team_map_actions(map_key,content,member_id,owner_name,due_date,priority,status,acceptance,
-                                             link_key,updated_at,org_id,created_by)
-                VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
-            """, (*record, org_id, user["id"])).lastrowid
-        else:
-            conn.execute("""
-                UPDATE team_map_actions SET map_key=?,content=?,member_id=?,owner_name=?,due_date=?,priority=?,
-                    status=?,acceptance=?,link_key=?,updated_at=? WHERE id=? AND org_id=?
-            """, (*record, key, org_id))
-        self.team_maps_log(conn, user, org_id, "action.save", key)
-
-    def team_maps_save_review(self, conn, org_id, user, body):
-        period = clean_text(body.get("period", quarter_today()), 7)
-        if not re.fullmatch(r"20\d\d Q[1-4]", period) or period > quarter_today():
-            raise AppError(400, "复盘周期须为已开始的季度，如 2026 Q4")
-        data = {key: clean_text(body.get(key, ""), 2500) for key in
-                ("challenges", "capability", "people_risk", "climate", "keep", "stop", "start")}
-        if not all(data[k] for k in ("keep", "stop", "start")):
-            raise AppError(400, "请各填写一项保留、停止和新增")
-        goals = object_value(body.get("goals", {}))
-        data["goals"] = {key: option(goals.get(key, ""), {"", "green", "yellow", "red"}) for key in ("G1", "G2", "G3")}
-        start_action = body.get("start_action_id")
-        if start_action is not None and (type(start_action) is not int or not conn.execute(
-            "SELECT 1 FROM team_map_actions WHERE id=? AND org_id=? AND deleted_at IS NULL", (start_action, org_id)
-        ).fetchone()):
-            raise AppError(400, "请选择当前团队的举措")
-        bundle = self.team_maps_data(conn, [org_id])[org_id]
-        bundle["reviews"].append(dict(period=period, start_action_id=start_action))
-        snapshot = calculate(bundle["documents"], bundle["members"], bundle["initiatives"], bundle["reviews"])
-        snapshot = {key: snapshot[key] for key in ("score", "level", "dimensions", "counts")}
-        snapshot["goals"] = bundle["documents"].get("business", {}).get("goals", [])
-        key = conn.execute("""
-            INSERT INTO team_map_reviews(org_id,period,payload,start_action_id,score_snapshot,created_at,created_by)
-            VALUES(?,?,?,?,?,?,?)
-        """, (org_id, period, encode(data), start_action, encode(snapshot), now_iso(), user["id"])).lastrowid
-        self.team_maps_log(conn, user, org_id, "review.create", key)
-
-    def team_maps_delete(self, conn, org_id, user, kind, key):
-        table = "team_map_actions" if kind == "actions" else "team_map_reviews"
-        cursor = conn.execute(f"UPDATE {table} SET deleted_at=? WHERE id=? AND org_id=? AND deleted_at IS NULL",
-                              (now_iso(), key, org_id))
-        if not cursor.rowcount:
-            raise AppError(404, "当前团队的记录不存在")
-        self.team_maps_log(conn, user, org_id, f"{kind}.delete", key)
+                if not 0 <= int(self.headers.get("Content-Length") or 0) <= 32768:
+                    raise AppError(413,"请求过大")
+                body = read_json(self)
+                if not isinstance(body,dict):
+                    raise ValueError
+            except (ValueError,UnicodeError):
+                raise AppError(400,"无效的请求内容") from None
+        with connect() as conn:
+            conn.execute("BEGIN" if method=="GET" else "BEGIN IMMEDIATE")
+            row = conn.execute(f"SELECT {SAFE_USER} FROM users WHERE id=?",(actor["id"],)).fetchone()
+            user = dict(row) if row else None
+            if not session_access(conn,user)[1]:
+                raise AppError(403,"此账号未获得四张地图授权")
+            ctx = self.organization_context(conn,user)
+            team = ctx["selected"]
+            requested = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
+            if not team or requested and team["path"].lower()!=requested:
+                raise AppError(403,"无权访问所选团队")
+            params = {k:v[0] for k,v in query.items() if v}
+            scope = pick(params.get("scope","tree"),("tree","self"))
+            a = Access(conn,user,organization_rows(conn),team["id"],scope=="tree")
+            if parts and parts[0]=="grants":
+                require_root(conn,user)
+                if method=="GET" and len(parts)==1:
+                    return grant_list(conn,a)
+                if method=="POST" and len(parts)==1:
+                    return set_grant(conn,a,body)
+                if method=="DELETE" and len(parts)==2:
+                    gid = num(parts[1])
+                    r = conn.execute("SELECT * FROM atlas_grants WHERE id=?",(gid,)).fetchone()
+                    if not r or r["version"]!=num(body.get("version")):
+                        raise AppError(409,"授权已变化，请重新打开白名单")
+                    conn.execute("DELETE FROM atlas_grants WHERE id=?",(gid,))
+                    write_audit(conn,user,"atlas.revoke","atlas_grant",gid,"撤销地图授权",
+                                dict(target=r["user_id"],org=r["org_id"],map=r["map_key"]))
+                    return {"revoked":True}
+            if not parts and method=="GET":
+                return outline(a)
+            if len(parts)==1 and parts[0] in MAPS and method=="GET":
+                return {**outline(a), **view(conn,a,parts[0],params)}
+            if parts==["entries"] and method=="POST":
+                return save(conn,a,body)
+            if len(parts)==2 and parts[0]=="entries" and method=="PATCH":
+                return save(conn,a,body,num(parts[1]))
+            if len(parts)==3 and parts[0]=="entries" and parts[2]=="history" and method=="GET":
+                eid = num(parts[1])
+                row = conn.execute("SELECT * FROM atlas_entries WHERE id=?",(eid,)).fetchone()
+                if not row or not visible_record(unpack(row), user["id"]):
+                    raise AppError(404,"记录不存在")
+                key, org = KINDS[row["kind"]], row["org_id"]
+                a.require(key,org,("edit","read","self"))
+                if a.mode(key,org)=="self" and not any(m["id"]==row["member_id"] and m["user_id"]==user["id"] for m in members(conn,[org])):
+                    raise AppError(403,"仅本人可见")
+                versions = (json.loads(r[0]) for r in conn.execute("""SELECT snapshot FROM atlas_versions
+                        WHERE entry_id=? ORDER BY version DESC""",(eid,)))
+                return {"versions":[r for r in versions if visible_record(r,user["id"])]}
+            raise AppError(404,"四张地图接口不存在")
