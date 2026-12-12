@@ -5,6 +5,15 @@ const endpoint="/api/team-maps";
 export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
   const content=root.querySelector("[data-tm-content]"), dialog=root.querySelector("dialog"), body=dialog.querySelector("[data-tm-dialog-body]");
   const defaults=()=>({key:"business",scope:"tree",member:0,month:isoToday().slice(0,7),kind:"all",axis:0,role:0,fromRole:0,roleQuery:"",fold:new Set()});
+  content.addEventListener("input",event=>{
+    const filter=event.target.closest(".at-filter");
+    if(!filter)return;
+    const query=filter.querySelector("input").value.trim().toLowerCase();
+    const mode=filter.querySelector("select").value;
+    const cards=content.querySelectorAll(".at-goal");
+    for(const card of cards)card.hidden=Boolean(mode && mode!==card.dataset.mode)||!card.textContent.toLowerCase().includes(query);
+    content.querySelector("[data-no-goals]").hidden=Array.from(cards).some(card=>!card.hidden);
+  });
   let s=defaults(), d=null, who="", sequence=0, dialogSeq=0;
   const write=(path,method,data)=>api(endpoint+path+"?scope="+s.scope,{method,body:JSON.stringify(data)});
   const valid=(ctx,n)=>Boolean(ctx && ctx===context() && n===sequence);

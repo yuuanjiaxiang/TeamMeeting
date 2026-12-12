@@ -64,6 +64,13 @@ def exercise(app, org, base):
         "unit":"工作日","due":"2026-12-31"})["id"]
     add(lead,"project",goal_id=gid,role_id=child,title="交付检查",member_id=mid,due="2026-12-15",state="进行中")
     assert len(call(lead,"/business?scope=self")["entries"])==1
+    qualitative = dict(kind="goal",org_id=mo,day="2026-11-01",due="2026-12-31",title="交接演练",
+                       mode="定性目标",stage="进行中",criteria="独立完成交接",update_note="完成首次演练")
+    call(lead,"/entries","POST",{**qualitative,"criteria":" "},status=400)
+    call(lead,"/entries","POST",{**qualitative,"stage":"未知"},status=400)
+    qid = call(lead,"/entries","POST",qualitative)["id"]
+    row = next(x for x in call(lead,"/business?scope=self")["entries"] if x["id"]==qid)
+    assert row["criteria"] == qualitative["criteria"] and "target" not in row
     add(lead,"assessment",member_id=mid,role_id=child,levels=[3,3,2,3,2,1],evidence="交付演示及复盘")
     private=add(lead,"follow",member_id=mid,title="一对一",note="仅记录人的备忘",visibility="仅记录人")
     shared=add(lead,"follow",member_id=mid,title="成长沟通",note="下次独立主持",visibility="授权范围内")

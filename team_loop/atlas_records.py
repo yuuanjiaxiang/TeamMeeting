@@ -157,7 +157,13 @@ def save(conn, a, data, eid=None):
     rid = old["role_id"] if unchanged("role_id") else linked(conn,a,"role",data.get("role_id"),org) if kind in ("project","assessment") else None
     pid = old["parent_role_id"] if unchanged("parent_role_id") else role_parent(conn,a,eid,org,data.get("parent_role_id")) if kind=="role" else None
     payload = {}
-    for key in FIELDS[kind]:
+    fields = FIELDS[kind]
+    if kind == "goal":
+        payload["mode"] = pick(data.get("mode", "量化目标"), ("量化目标", "定性目标"))
+        if payload["mode"] == "定性目标":
+            fields = ("title", "due", "criteria", "update_note")
+            payload["stage"] = pick(data.get("stage"), ("计划中", "进行中", "受阻", "待验收", "已验收"))
+    for key in fields:
         v = data.get(key)
         if key in ("requirements", "levels"):
             if not isinstance(v, list) or len(v) != 6 or any(type(x) is not int or not 1 <= x <= 5 for x in v):
@@ -182,8 +188,8 @@ def save(conn, a, data, eid=None):
         elif key == "visibility":
             v = pick(v, ("仅记录人", "授权范围内"))
         else:
-            v = txt(v, {"evidence":"评估依据","title":"名称","note":"记录","unit":"单位"}.get(key, key),
-                    100 if key in ("title", "unit") else 1200, key in ("title", "evidence", "note", "unit"))
+            v = txt(v, {"criteria":"验收标准","evidence":"评估依据","title":"名称","note":"记录","unit":"单位"}.get(key, key),
+                    100 if key in ("title", "unit") else 1200, key in ("title", "evidence", "note", "unit", "criteria"))
         payload[key] = v
     if kind == "role" and mid and payload["backup"] == mid:
         raise AppError(400, "主岗与后备不能是同一人")

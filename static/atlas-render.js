@@ -33,11 +33,15 @@ export function mapContent(key,d,s,e) {
     };
     return `<div class="at-stats">${stat("业务目标",goals.length)}${stat("关键项目",projects.length)}${stat("受阻项目",projects.filter(p=>p.state==="受阻").length)}</div>
       ${head("目标与项目",hasEdit?add("goal","新增目标")+add("project","新增项目"):"")}
-      ${goals.map(g=>{const pct=g.target===g.baseline?null:Math.round(100*(g.current-g.baseline)/(g.target-g.baseline));
-        return `<article class="at-goal"><div class="at-item-head"><div><small>${esc(team(g.org_id))} · 截止 ${g.due}</small><h4>${esc(g.title)}</h4></div><div>${edit(g)}${history(g)}</div></div>
+      ${goals.length?`<div class="at-filter"><input type="search" aria-label="搜索业务目标" placeholder="搜索目标、负责人或项目"><select aria-label="按目标类型筛选"><option value="">全部目标</option><option>量化目标</option><option>定性目标</option></select></div>`:""}
+      <div class="at-board">${goals.map(g=>{const qualitative=g.mode==="定性目标";
+        const pct=g.target===g.baseline?null:Math.round(100*(g.current-g.baseline)/(g.target-g.baseline));
+        return `<article class="at-goal" data-mode="${qualitative?"定性目标":"量化目标"}"><div class="at-item-head"><div><small><b class="at-kind">${qualitative?"定性目标":"量化目标"}</b> ${esc(team(g.org_id))} · 截止 ${g.due}</small><h4>${esc(g.title)}</h4></div><div>${edit(g)}${history(g)}</div></div>
+        ${qualitative?`<div class="at-outcome"><b class="at-stage" data-stage="${esc(g.stage)}">${esc(g.stage)}</b><small>验收标准</small><p>${esc(g.criteria)}</p>${g.update_note?`<small>里程碑与进展</small><p>${esc(g.update_note)}</p>`:""}</div>`:`
         <div class="at-goal-progress"><div><strong>${g.current}</strong> / ${g.target} ${esc(g.unit)}</div><progress max="100" value="${Math.max(0,Math.min(100,pct??0))}"></progress><b>${pct===null?"不适用":pct+"%"}</b></div>
-        <small>基线 ${g.baseline} · 负责人 ${person(g.member_id)}${g.measure?" · "+esc(g.measure):""}</small>
-        ${projects.filter(p=>p.goal_id===g.id).map(project).join("")}${hasEdit?add("project","拆分项目",`data-goal="${g.id}"`):""}</article>`;}).join("")||empty("本范围还没有业务目标")}
+        <small>基线 ${g.baseline}${g.measure?" · "+esc(g.measure):""}</small>`}
+        <small>负责人 ${person(g.member_id)}</small>
+        ${projects.filter(p=>p.goal_id===g.id).map(project).join("")}${hasEdit?add("project","拆分项目",`data-goal="${g.id}"`):""}</article>`;}).join("")||empty("本范围还没有业务目标")}</div><p class="at-empty" data-no-goals hidden>没有匹配的目标，请调整筛选条件。</p>
       ${projects.some(p=>!goals.some(g=>g.id===p.goal_id))?head("其他可见项目")+projects.filter(p=>!goals.some(g=>g.id===p.goal_id)).map(project).join(""):""}`;
   }
   if (key==="organization") {

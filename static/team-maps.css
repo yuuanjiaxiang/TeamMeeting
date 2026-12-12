@@ -86,3 +86,36 @@
 .at-grant {border-top:1px solid var(--line);padding:7px 0}.at-grant div {flex:1}
 @media(max-width:800px){.at-split,.at-chart-pair {grid-template-columns:1fr}.at-side,.at-chart-pair>section {padding:12px 0;border-left:0;border-top:1px solid var(--line)}.at-project {grid-template-columns:1fr 1fr}.at-map-tabs {grid-template-columns:repeat(2,minmax(0,1fr))}.at-tree {max-height:50vh}}
 @media(max-width:520px){.at-fields,.at-project {grid-template-columns:1fr}.at-ratings {grid-template-columns:repeat(2,minmax(0,1fr))}.at-timeline li {grid-template-columns:68px 1fr;gap:5px}.at-stats {gap:10px}.at-stats>span{min-width:60px}.at-shell{padding:10px}.at-branch{flex-wrap:wrap}.at-tree-person{margin-left:auto}}
+
+#team-maps .at-shell {border-radius:18px;background:#f6f8fc;padding:clamp(12px,1.6vw,26px);container-type:inline-size}
+#team-maps .at-heading {padding:18px 22px;border-radius:14px;background:linear-gradient(112deg,#152b49,#205570);color:white}
+#team-maps .at-heading :is(h2,small,label) {color:white}
+#team-maps .at-map-tabs {gap:10px;border:0}
+#team-maps .at-map-tabs button {background:white;border:1px solid #dde5ef;border-radius:12px;padding:14px;transition:box-shadow .15s}
+#team-maps .at-map-tabs button:is(:hover,[aria-pressed=true]) {border-color:var(--accent);background:var(--tint);box-shadow:inset 0 3px var(--accent)}
+#team-maps .at-stats {border:0;gap:10px;padding:4px 0}
+#team-maps .at-stats>span {background:white;border:1px solid #e2e9f1;padding:12px 16px;border-radius:12px;flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px}
+#team-maps .at-filter {display:flex;gap:10px;margin-bottom:14px}
+#team-maps .at-filter input {flex:1}
+#team-maps .at-filter select {width:auto;flex:none}
+#team-maps .at-board {display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@container (min-width:1080px) {.at-board {grid-template-columns:repeat(2,minmax(0,1fr))!important}}
+#team-maps .at-goal {display:flex;flex-direction:column;gap:12px;padding:18px;border-radius:14px;border:1px solid #dee6f0;background:white;overflow-wrap:anywhere;min-width:0;box-shadow:0 3px 9px #1d355008}
+#team-maps .at-goal>.at-action {margin-top:auto;align-self:start}
+#team-maps .at-goal h4 {font-size:19px;margin-top:8px}
+#team-maps .at-goal :is(.at-project,.at-goal-progress,.at-outcome) {margin:0;padding:12px;border-radius:10px;background:#f4f8fe}
+#team-maps .at-outcome p {white-space:pre-wrap;font-size:14px}
+#team-maps .at-outcome p+small {margin-top:10px}
+#team-maps .at-goal-progress progress {flex:1;min-width:70px}
+#team-maps .at-stage {float:right;color:#275cb3;font-size:13px}
+#team-maps [data-stage="受阻"] {color:#b14323}
+#team-maps [data-stage="已验收"] {color:#087054}
+#team-maps .at-kind {background:#e6efff;color:#285596;border-radius:6px;padding:4px 7px;margin-right:5px;display:inline-block}
+#team-maps [data-mode="定性目标"] .at-kind {color:#006753;background:#daf5ed}
+#team-maps .at-mode {display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+#team-maps .at-mode label {display:flex;align-items:center;border-radius:10px;padding:12px;cursor:pointer;background:#f4f6fa;border:1px solid var(--line)}
+#team-maps .at-mode input {width:auto;accent-color:var(--accent)}
+#team-maps .at-mode label:has(:checked) {background:var(--tint);border-color:var(--accent);color:var(--accent)}
+#team-maps .tm-dialog {border-radius:16px;padding:22px}
+#team-maps .at-section-head .at-action:first-child {background:#195da0;color:white;border-radius:8px;padding:8px 14px}
+#team-maps [hidden] {display:none!important}
