@@ -72,17 +72,22 @@ def below(units, child, parent):
 
 
 class Access:
-    def __init__(self, conn, user, units, selected, subtree=True):
+    def __init__(self, conn, user, units, selected, *, ancestors=()):
         self.user = user
         self.root = is_root(conn, user)
         self.units = {u["id"]: u for u in units}
         self.selected = selected
-        self.scope = {n for n in self.units if n == selected or subtree and below(self.units, n, selected)}
+        self.ancestors = [n for n in ancestors if n != selected and n in self.units and below(self.units, selected, n)]
         self.rules = conn.execute("SELECT * FROM atlas_grants WHERE user_id=?", (user["id"],)).fetchall() if eligible(user) else []
 
     def mode(self, key, org):
-        if org not in self.scope:
-            return None
+        return self._grant_mode(key, org) if org == self.selected else None
+
+    def reference_orgs(self, key):
+        return [n for n in self.ancestors if self._grant_mode(key, n) in ("read", "edit")]
+
+    def _grant_mode(self, key, org):
+        # Subtree grants apply after switching teams, never to the active team's dataset.
         if self.root:
             return "edit"
         modes = {r["mode"] for r in self.rules if r["map_key"] in (key, "all") and
@@ -91,11 +96,12 @@ class Access:
                      (m != "self" or key == "talent" and org == self.user["org_unit_id"])), None)
 
     def ids(self, key, levels=("edit", "read")):
-        return sorted(n for n in self.scope if self.mode(key, n) in levels or
-                      key=="talent" and "self" in levels and self.personal(n))
+        n = self.selected
+        allowed = self.mode(key, n) in levels or (key == "talent" and "self" in levels and self.personal(n))
+        return [n] if allowed else []
 
     def personal(self, org):
-        return org in self.scope and org==self.user["org_unit_id"] and any(
+        return org == self.selected and org==self.user["org_unit_id"] and any(
             r["mode"]=="self" and r["map_key"]=="talent" and r["org_id"]==org for r in self.rules)
 
     def require(self, key, org, levels=("edit",)):

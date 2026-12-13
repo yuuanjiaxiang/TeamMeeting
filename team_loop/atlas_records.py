@@ -5,7 +5,6 @@ import math
 import re
 import sqlite3
 
-from .atlas_access import below
 from .common import AppError, now_iso
 from .database import write_audit
 
@@ -86,14 +85,10 @@ def visible_record(row, actor):
     return row["kind"] != "follow" or row["visibility"] != "仅记录人" or row["author_id"] == actor
 
 
-def role_parent(conn, a, eid, org, value):
+def role_parent(conn, a, eid, value):
     if not value:
         return None
-    pid = num(value)
-    row = conn.execute("SELECT kind,org_id FROM atlas_entries WHERE id=?",(pid,)).fetchone()
-    if not row or row["kind"] != "role" or not below(a.units, org, row["org_id"]):
-        raise AppError(400, "上级岗位必须属于本团队或其上层团队")
-    a.require("organization", row["org_id"], ("read","edit"))
+    pid = linked(conn, a, "role", value)
     if eid and conn.execute("""WITH RECURSIVE chain(id) AS (SELECT ? UNION
         SELECT e.parent_role_id FROM atlas_entries e JOIN chain c ON c.id=e.id WHERE e.parent_role_id IS NOT NULL)
         SELECT 1 FROM chain WHERE id=?""", (pid,eid)).fetchone():
@@ -106,16 +101,20 @@ def member_id(conn, value, orgs):
         return None
     mid = num(value)
     if not any(m["id"] == mid for m in members(conn, orgs)):
-        raise AppError(400, "请选择记录所属团队或已授权下级团队的在册员工")
+        raise AppError(400, "请选择当前团队的在册员工")
     return mid
 
 
-def linked(conn, access, kind, value, org):
+def linked(conn, access, kind, value, *, upper_only=False):
     if not value:
         return None
-    row = conn.execute("SELECT * FROM atlas_entries WHERE kind=? AND id=?", (kind, num(value))).fetchone()
-    if not row or access.mode(KINDS[kind], row["org_id"]) not in ("read", "edit") or not below(access.units,org,row["org_id"]):
-        raise AppError(403, "关联目标或岗位不在可用范围内")
+    row = conn.execute("SELECT id,org_id FROM atlas_entries WHERE kind=? AND id=?", (kind, num(value))).fetchone()
+    key = KINDS[kind]
+    allowed = access.reference_orgs(key)
+    if not upper_only:
+        allowed += access.ids(key)
+    if not row or row["org_id"] not in allowed:
+        raise AppError(403, "请选择已授权的上层目标" if upper_only else "关联目标或岗位不在可用范围内")
     return row["id"]
 
 
@@ -141,11 +140,10 @@ def save(conn, a, data, eid=None):
     if old and (data.get("kind", kind) != kind or num(data.get("org_id", org)) != org):
         raise AppError(400, "不能更换记录类型或团队")
     day = date(data.get("day"))
-    roster = [n for n in a.ids(KINDS[kind]) if below(a.units,n,org)] if kind in ("goal","project","role") else [org]
     def person(field):
         value = data.get(field)
         prior = (old["member_id"] if field=="member_id" else json.loads(old["payload"]).get(field)) if old else None
-        return prior if prior and prior == value else member_id(conn,value,roster)
+        return prior if prior and prior == value else member_id(conn,value,[org])
     mid = person("member_id")
     if old and KINDS[kind]=="talent" and old["member_id"]!=mid:
         raise AppError(400,"不能更换人才记录的归属员工")
@@ -153,9 +151,11 @@ def save(conn, a, data, eid=None):
         raise AppError(400, "请选择成员")
     def unchanged(field):
         return old and old[field] and data.get(field) == old[field]
-    gid = old["goal_id"] if unchanged("goal_id") else linked(conn,a,"goal",data.get("goal_id"),org) if kind=="project" else None
-    rid = old["role_id"] if unchanged("role_id") else linked(conn,a,"role",data.get("role_id"),org) if kind in ("project","assessment") else None
-    pid = old["parent_role_id"] if unchanged("parent_role_id") else role_parent(conn,a,eid,org,data.get("parent_role_id")) if kind=="role" else None
+    gid = None
+    if kind in ("goal", "project"):
+        gid = old["goal_id"] if unchanged("goal_id") else linked(conn, a, "goal", data.get("goal_id"), upper_only=kind=="goal")
+    rid = old["role_id"] if unchanged("role_id") else linked(conn,a,"role",data.get("role_id")) if kind in ("project","assessment") else None
+    pid = old["parent_role_id"] if unchanged("parent_role_id") else role_parent(conn,a,eid,data.get("parent_role_id")) if kind=="role" else None
     payload = {}
     fields = FIELDS[kind]
     if kind == "goal":

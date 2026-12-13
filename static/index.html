@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="/meeting-workspace.css?v=20260907" />
     <link rel="stylesheet" href="/links-workspace.css?v=20260908" />
     <link rel="stylesheet" href="/dashboard-details.css?v=20260915" />
-    <link rel="stylesheet" href="/team-maps.css" />
+    <link rel="stylesheet" href="/team-maps.css?v=20261213-local" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261007-six-members-participants" />
   </head>
   <body>
@@ -88,7 +88,12 @@
           <header class="topbar">
             <div>
               <h1 id="pageTitle">团队成员</h1>
+              <button id="atlasGrantsBtn" type="button" class="hidden" aria-haspopup="dialog"><span>根管理员</span>授权白名单</button>
               <p id="pageDesc">先看人，再看事。成员档案、职责和团队讨论都在这里。</p>
+            </div>
+            <div id="memberAtlasTabs" class="atlas-page-tabs hidden" role="navigation" aria-label="团队成员视图">
+              <button type="button" data-member-tab="members">团队成员</button>
+              <button type="button" data-member-tab="team-maps">四张地图</button>
             </div>
             <div class="toolbar" id="pageToolbar">
               <div class="period-controls" id="periodControls">
@@ -479,10 +484,6 @@
             </div>
           </div>
 
-          <nav id="memberAtlasTabs" class="atlas-page-tabs hidden" aria-label="团队成员视图">
-            <button type="button" data-member-tab="members">团队成员</button>
-            <button type="button" data-member-tab="team-maps">四张地图</button>
-          </nav>
           <section id="members" class="page active">
             <section class="member-layout" id="memberList"></section>
             <section class="panel team-forum-panel">
@@ -1446,7 +1447,7 @@
         </section>
       </main>
     </div>
-    <script type="module" src="/app.js?v=atlas-studio-2"></script>
+    <script type="module" src="/app.js?v=atlas-studio-3"></script>
     <link rel="stylesheet" href="/interaction-fixes.css">
     <script type="module" src="/feedback.js"></script>
   </body>

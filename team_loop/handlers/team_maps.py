@@ -82,8 +82,11 @@ class TeamMapsHandlerMixin:
             if not team or requested and team["path"].lower()!=requested:
                 raise AppError(403,"无权访问所选团队")
             params = {k:v[0] for k,v in query.items() if v}
-            scope = pick(params.get("scope","tree"),("tree","self"))
-            a = Access(conn,user,organization_rows(conn),team["id"],scope=="tree")
+            # Legacy scope=tree requests must not restore cross-team aggregation.
+            pick(params.get("scope","self"),("tree","self"))
+            accessible = {u["id"] for u in ctx["accessible"]}
+            ancestors = [n for n in ctx["ancestor_ids"] if n in accessible]
+            a = Access(conn,user,organization_rows(conn),team["id"],ancestors=ancestors)
             if parts and parts[0]=="grants":
                 require_root(conn,user)
                 if method=="GET" and len(parts)==1:

@@ -1,7 +1,7 @@
 import {isoToday,kinds,maps} from "./atlas-render.js";
 
 const spec={
-  goal:"member_id title day due baseline current target unit measure stage criteria update_note", project:"title goal_id role_id member_id day due state output",
+  goal:"member_id title goal_id day due baseline current target unit measure stage criteria update_note", project:"title goal_id role_id member_id day due state output",
   role:"title parent_role_id member_id backup mentor readiness requirements plan day review",
   milestone:"title note outcome day",follow:"title note next_action review visibility day",assessment:"day role_id levels evidence",
   activity:"title day note",reflection:"day note"
@@ -16,43 +16,46 @@ export function entryEditor({d,key,kind,record,seed,form,e}) {
   const isTalent=key==="talent";
   if (isTalent && ["milestone","follow"].includes(kind) && d.member===d.own_member) d.maps.talent.self.forEach(id=>available.add(id));
   const person=people.find(p=>p.id===d.member);
-  const orgs=d.orgs.filter(o=>available.has(o.id) && (!isTalent||person?.org_id===o.id));
-  if(!orgs.length)throw new Error("当前团队不可编辑");
+  const org=d.orgs.find(o=>o.id===d.selected);
+  if(!org || !available.has(org.id) || (isTalent && person?.org_id!==org.id) || (record && record.org_id!==org.id))
+    throw new Error("当前团队不可编辑");
   const esc=v=>e(String(v??""));
   const opt=(v,t,selected)=>`<option value="${esc(v)}" ${String(v)===String(selected)?"selected":""}>${esc(t)}</option>`;
   const roleRows=(d.roles||[]).concat((d.related||[]).filter(r=>r.kind==="role"),d.entries.filter(r=>r.kind==="role"));
   const goals=d.entries.filter(r=>r.kind==="goal");
+  const upper=d.references||[];
   const v={...seed,...record};
-  const org=(orgs.find(o=>o.id===v.org_id)||orgs.find(o=>o.id===d.selected)||orgs[0]).id;
-  const renderSelect=(field,oid,value)=>{
-    const selectedOrg=d.orgs.find(o=>o.id===oid);
-    let rows=[];
-    if (["member_id","backup","mentor"].includes(field)) rows=people.filter(p=>p.org_id===oid ||
-      selectedOrg && d.orgs.find(o=>o.id===p.org_id)?.path.startsWith(selectedOrg.path+"/")).map(p=>[p.id,p.name]);
-    if(field==="role_id")rows=roleRows.filter(r=>r.org_id===oid ||
-      selectedOrg?.path.startsWith((d.orgs.find(o=>o.id===r.org_id)?.path||"!")+"/")).map(r=>[r.id,r.title]);
-    if(field==="parent_role_id" || field==="goal_id") {
-      const candidate=field==="goal_id"?goals:roleRows;
-      rows=candidate.filter(r=>{const parent=d.orgs.find(o=>o.id===r.org_id);
-        return parent && selectedOrg && (parent.id===oid||selectedOrg.path.startsWith(parent.path+"/")) && r.id!==record?.id;
-      }).map(r=>[r.id,r.title]);
-    }
-    if(record && value && !rows.some(x=>x[0]===value)) rows.push([value,"保留已有的关联"]);
-    return opt("",field==="parent_role_id"?"无（顶层岗位）":"未指定",value)+rows.map(x=>opt(x[0],x[1],value)).join("");
+  const renderSelect=(field,value)=>{
+    const employee=["member_id","backup","mentor"].includes(field);
+    const refKind=field==="goal_id"?"goal":"role";
+    const local=employee?people:field==="goal_id"?(kind==="goal"?[]:goals):roleRows;
+    const rows=local.filter(r=>r.org_id===org.id && (employee || r.id!==record?.id));
+    const refs=employee?[]:upper.filter(r=>r.kind===refKind);
+    const group=(name,options)=>options?`<optgroup label="${name}">${options}</optgroup>`:"";
+    const localOptions=rows.map(r=>opt(r.id,employee?r.name:r.title,value)).join("");
+    let html=opt("",field==="parent_role_id"?"无（本层顶级岗位）":"未指定",value);
+    html+=refs.length?group("本层",localOptions):localOptions;
+    html+=group("上层",refs.map(r=>opt(r.id,r.team+" · "+r.title,value)).join(""));
+    if(record && value && ![...rows,...refs].some(x=>x.id===value))html+=opt(value,"保留已有的关联",value);
+    return html;
   };
   function input(name) {
     let val=v[name]??(name==="day"?isoToday():""), label=name==="member_id" && kind==="role"?"在岗员工":labels[name];
+    if(kind==="goal" && name==="goal_id"){
+      if(!val && !upper.some(r=>r.kind==="goal"))return "";
+      label="关联上层目标（可选）";
+    }
     if(name==="levels"||name==="requirements") return `<fieldset class="at-ratings"><legend>${label}</legend>${d.axes.map((a,i)=>`<label>${a}<select name="${name}-${i}" required>${opt("","请选择",val[i])}${[1,2,3,4,5].map(n=>opt(n,n+" 级",val[i])).join("")}</select></label>`).join("")}</fieldset>`;
     let field;
     if(long.has(name))field=`<textarea name="${name}" maxlength="1200" rows="3" ${["note","evidence","criteria"].includes(name)?"required":""}>${esc(val)}</textarea>`;
     else if(lists[name])field=`<select name="${name}">${lists[name].map(o=>opt(o,o,val)).join("")}</select>`;
     else if(["day","due","review"].includes(name)) field=`<input name="${name}" type="date" value="${esc(val)}" ${name!=="review"?"required":""}>`;
     else if(["baseline","current","target"].includes(name))field=`<input type="number" step="any" required name="${name}" value="${esc(val)}">`;
-    else if(numeric.has(name))field=`<select name="${name}" data-scoped>${renderSelect(name,org,val)}</select>`;
+    else if(numeric.has(name))field=`<select name="${name}">${renderSelect(name,val)}</select>`;
     else field=`<input name="${name}" maxlength="100" required value="${esc(val)}">`;
     return `<label class="${long.has(name)?"at-wide":""}">${label}${field}</label>`;
   }
-  form.innerHTML=`<div class="at-fields"><label>所属团队<select name="org_id" ${record||isTalent?"disabled":""}>${orgs.map(o=>opt(o.id,o.path,org)).join("")}</select></label>${fields.map(input).join("")}</div>`;
+  form.innerHTML=`<div class="at-fields"><label>所属团队<input value="${esc(org.path)}" readonly></label>${fields.map(input).join("")}</div>`;
   if(kind==="goal"){
     form.querySelector(".at-fields").insertAdjacentHTML("afterbegin",
       `<div class="at-mode at-wide">${["量化目标","定性目标"].map((mode,i)=>
@@ -70,15 +73,15 @@ export function entryEditor({d,key,kind,record,seed,form,e}) {
     form.querySelector(".at-mode").onchange=syncMode;
     syncMode();
   }
-  const orgInput=form.elements.org_id;
-  orgInput.addEventListener("change",()=>form.querySelectorAll("[data-scoped]").forEach(el=>{el.innerHTML=renderSelect(el.name,Number(orgInput.value),el.value);}));
   return ()=>{
-    const b={kind,org_id:Number(orgInput.value),version:record?.version||0};
+    const b={kind,org_id:org.id,version:record?.version||0};
     if(kind==="goal") b.mode=form.elements.mode.value;
     for(const f of fields) {
-      if(form.elements[f]?.disabled)continue;
       if(f==="levels"||f==="requirements") b[f]=d.axes.map((_,i)=>Number(form.elements[f+"-"+i].value));
-      else {const value=form.elements[f].value;b[f]=numeric.has(f)?(value===""?null:Number(value)):value;}
+      else if(form.elements[f] && !form.elements[f].disabled){
+        const value=form.elements[f].value;
+        b[f]=numeric.has(f)?(value===""?null:Number(value)):value;
+      }
     }
     if(isTalent)b.member_id=d.member;
     return b;

@@ -5164,7 +5164,7 @@ function openTeamMapsRelatedPage(id) {
 }
 
 const teamMaps = createTeamMaps({
-  root: $("#team-maps"), api, canOperate, toast, escapeHtml,
+  root: $("#team-maps"), grantsButton: $("#atlasGrantsBtn"), api, canOperate, toast, escapeHtml,
   context: () => state.user && state.currentPage === "team-maps" && canAccessPage("team-maps")
     ? JSON.stringify([authGeneration, state.user.id, selectedOrganizationPath(), state.viewMode, state.permissionPreview?.key])
     : "",

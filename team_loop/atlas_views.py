@@ -18,6 +18,25 @@ def public_org(u):
     return {k:u[k] for k in ("id","name","path","parent_id")}
 
 
+def upper_references(conn, a, key, entries):
+    """Only link labels cross the team boundary, never parent records or rosters."""
+    refs = []
+    editable = bool(a.ids(key, ("edit",)))
+    linked = {r[field] for r in entries for field in ("goal_id", "role_id", "parent_role_id") if r[field]}
+    if not editable and not linked:
+        return refs
+    for kind in (("goal", "role") if key == "business" else ("role",)):
+        orgs = a.reference_orgs(KINDS[kind])
+        if not orgs:
+            continue
+        rows = conn.execute(f"""SELECT id, org_id, json_extract(payload, '$.title') AS title
+            FROM atlas_entries WHERE kind=? AND org_id IN ({marks(orgs)}) ORDER BY org_id,day DESC,id DESC""",
+            [kind, *orgs])
+        refs.extend(dict(id=r["id"], kind=kind, team=a.units[r["org_id"]]["name"], title=r["title"])
+                    for r in rows if editable or r["id"] in linked)
+    return refs
+
+
 def month_offset(day, offset):
     n = (day.year - 1) * 12 + day.month - 1 + offset
     return dt.date(n // 12 + 1, n % 12 + 1, 1)
@@ -49,13 +68,13 @@ def climate(conn, a, orgs, month):
         collect("moments",f"""SELECT id,event_date AS day,title,org_unit_id AS org_id FROM team_moments
             WHERE deleted_at IS NULL AND org_unit_id IN ({slot}) AND event_date>=? AND event_date<?""", [*orgs,*bounds])
     if sources["thanks"]:
-        collect("thanks",f"""SELECT v.id,substr(v.created_at,1,10) AS day,
-            (CASE WHEN g.org_unit_id IN ({slot}) THEN g.display_name ELSE '跨团队成员' END) || ' 感谢 ' ||
-            (CASE WHEN r.org_unit_id IN ({slot}) THEN r.display_name ELSE '跨团队成员' END) AS title,
-            CASE WHEN r.org_unit_id IN ({slot}) THEN r.org_unit_id ELSE g.org_unit_id END AS org_id
+        totals = conn.execute(f"""SELECT substr(v.created_at,1,7) AS bucket,COUNT(*) AS total
             FROM thank_you_votes v JOIN users g ON g.id=v.voter_id JOIN users r ON r.id=v.receiver_id
-            WHERE (g.org_unit_id IN ({slot}) OR r.org_unit_id IN ({slot})) AND v.created_at>=? AND v.created_at<?""",
-            [*orgs,*orgs,*orgs,*orgs,*orgs,*bounds])
+            WHERE (g.org_unit_id IN ({slot}) OR r.org_unit_id IN ({slot})) AND v.created_at>=? AND v.created_at<?
+            GROUP BY bucket""", [*orgs,*orgs,*bounds])
+        for bucket, total in totals:
+            if bucket in counts:
+                counts[bucket]["thanks"] = total
     events.sort(key=lambda e:(e["day"],e["id"]),reverse=True)
     return dict(month=month, months=counts, sources=sources, events=events)
 
@@ -98,4 +117,6 @@ def view(conn, a, key, params):
             for r in records(conn,["assessment"],sorted(set(orgs) & set(a.ids("talent")))):
                 latest.setdefault(r["member_id"], {"member_id":r["member_id"], "levels":r["levels"], "day":r["day"]})
             result["abilities"] = list(latest.values())
+    if key != "climate":
+        result["references"] = upper_references(conn, a, key, result["entries"])
     return result

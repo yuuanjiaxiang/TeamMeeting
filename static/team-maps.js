@@ -1,10 +1,64 @@
 import {maps,kinds,isoToday,mapContent,empty} from "./atlas-render.js";
 import {entryEditor,grantPanel} from "./atlas-forms.js";
+import {bindGrowth} from "./atlas-charts.js";
 
 const endpoint="/api/team-maps";
-export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
+
+function bindEmployeeSearch(content) {
+  const picker=content.querySelector(".at-picker");
+  if(!picker)return;
+  const input=picker.querySelector("input"),list=picker.querySelector("[role=listbox]");
+  const options=Array.from(list.querySelectorAll("[role=option]"));
+  const selected=options.find(item=>item.getAttribute("aria-selected")==="true");
+  let matches=[],active=null;
+  function highlight(item) {
+    active?.classList.remove("active");
+    active=item;
+    if(!item){input.removeAttribute("aria-activedescendant");return;}
+    item.classList.add("active");
+    input.setAttribute("aria-activedescendant",item.id);
+    if(item.offsetTop<list.scrollTop)list.scrollTop=item.offsetTop;
+    else if(item.offsetTop+item.offsetHeight>list.scrollTop+list.clientHeight)
+      list.scrollTop=item.offsetTop+item.offsetHeight-list.clientHeight;
+  }
+  function filter() {
+    const words=input.value.trim().toLowerCase().split(/\s+/);
+    list.hidden=false;input.setAttribute("aria-expanded","true");
+    matches=options.filter(item=>{
+      const text=item.textContent.toLowerCase();
+      item.hidden=!words.every(word=>text.includes(word));
+      return !item.hidden;
+    });
+    list.querySelector("[role=status]").hidden=!!matches.length;
+    highlight(!input.value && selected ? selected : matches[0]);
+  }
+  function open() {
+    if(list.hidden){input.value="";filter();}
+  }
+  function close() {
+    highlight(null);list.hidden=true;input.value=input.defaultValue;
+    input.setAttribute("aria-expanded","false");
+  }
+  input.onfocus=open;
+  input.onclick=open;
+  input.oninput=filter;
+  input.onblur=close;
+  list.onmousedown=ev=>ev.preventDefault();
+  input.onkeydown=ev=>{
+    if(ev.isComposing)return;
+    if(ev.key==="Escape"){ev.preventDefault();close();input.select();}
+    else if(ev.key==="Enter"&&!list.hidden){ev.preventDefault();active?.click();}
+    else if(ev.key==="ArrowDown"||ev.key==="ArrowUp"){
+      ev.preventDefault();
+      if(list.hidden){open();return;}
+      if(matches.length)highlight(matches[(matches.indexOf(active)+(ev.key==="ArrowDown"?1:-1)+matches.length)%matches.length]);
+    }
+  };
+}
+
+export function createTeamMaps({root,grantsButton,api,context,toast,escapeHtml:e}) {
   const content=root.querySelector("[data-tm-content]"), dialog=root.querySelector("dialog"), body=dialog.querySelector("[data-tm-dialog-body]");
-  const defaults=()=>({key:"business",scope:"tree",member:0,month:isoToday().slice(0,7),kind:"all",axis:0,role:0,fromRole:0,roleQuery:"",fold:new Set()});
+  const defaults=()=>({key:"business",member:0,month:isoToday().slice(0,7),kind:"all",role:0,fromRole:0,roleQuery:"",fold:new Set()});
   content.addEventListener("input",event=>{
     const filter=event.target.closest(".at-filter");
     if(!filter)return;
@@ -15,10 +69,10 @@ export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
     content.querySelector("[data-no-goals]").hidden=Array.from(cards).some(card=>!card.hidden);
   });
   let s=defaults(), d=null, who="", sequence=0, dialogSeq=0;
-  const write=(path,method,data)=>api(endpoint+path+"?scope="+s.scope,{method,body:JSON.stringify(data)});
+  const write=(path,method,data)=>api(endpoint+path+"?scope=self",{method,body:JSON.stringify(data)});
   const valid=(ctx,n)=>Boolean(ctx && ctx===context() && n===sequence);
   function close(){dialogSeq++;if(dialog.open)dialog.close();body.replaceChildren();}
-  function leave(){sequence++;who="";d=null;s=defaults();close();content.replaceChildren();}
+  function leave(){sequence++;who="";d=null;s=defaults();close();grantsButton.classList.add("hidden");content.replaceChildren();}
   function show(title,html){close();dialog.querySelector("h2").textContent=title;body.innerHTML=html;dialog.showModal();}
   const error=err=>e(err.message||"暂时无法加载");
   function display() {
@@ -26,28 +80,28 @@ export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
     const names={business:"目标拆解 · 人岗匹配",organization:"岗位结构 · 后备梯队",talent:"关键事项 · 沟通跟进",climate:"团队活动 · 认可与回顾"};
     content.dataset.map=s.key;
     const visible=Object.keys(maps).filter(k=>Object.values(d.maps[k]).some(ids=>ids.length));
-    content.innerHTML=`<section class="at-shell"><header class="at-heading"><div><small>${e(d.orgs.find(o=>o.id===d.selected)?.path||"当前团队")}</small><h2>管理地图</h2></div>
-      <div class="at-controls"><label>组织范围<select data-filter="scope"><option value="tree" ${s.scope==="tree"?"selected":""}>本层及下级</option><option value="self" ${s.scope==="self"?"selected":""}>仅本层</option></select></label>
-      ${d.root?'<button type="button" class="at-action" data-grants>授权白名单</button>':""}</div></header>
-      <nav class="at-map-tabs" aria-label="四张地图">${visible.map(k=>`<button type="button" data-map="${k}" aria-pressed="${s.key===k}"><strong>${maps[k]}</strong><small>${names[k]}</small></button>`).join("")}</nav>
+    grantsButton.classList.toggle("hidden",!d.root);
+    content.innerHTML=`<section class="at-shell">
+      <div role="navigation" class="at-map-tabs" aria-label="四张地图">${visible.map(k=>`<button type="button" data-map="${k}" aria-pressed="${s.key===k}"><strong>${maps[k]}</strong><small>${names[k]}</small></button>`).join("")}</div>
       ${visible.includes(s.key)&&d.entries?mapContent(s.key,d,s,e):empty("当前范围没有已授权的地图")}</section>`;
+    if(s.key==="talent"){bindEmployeeSearch(content);bindGrowth(content);}
   }
   async function load(){
     const ctx=context(); if(!ctx){leave();return;}
     if(who!==ctx){leave();who=ctx;}
     const n=++sequence;close();d=null;content.innerHTML='<p class="at-empty" role="status">正在读取地图…</p>';
     try{
-      const meta=await api(endpoint+"?scope="+s.scope);if(!valid(ctx,n))return;
+      const meta=await api(endpoint+"?scope=self");if(!valid(ctx,n))return;
       if(!meta.maps || !Array.isArray(meta.orgs))throw new Error("该服务仍在运行旧版四张地图，请打开新版灰度服务");
       const visible=Object.keys(maps).filter(k=>Object.values(meta.maps[k]).some(ids=>ids.length));
       if(!visible.includes(s.key))s.key=visible[0]||"";
       if(!s.key){d=meta;display();return;}
-      const params=new URLSearchParams({scope:s.scope});
+      const params=new URLSearchParams({scope:"self"});
       if(s.key==="climate")params.set("month",s.month);
       if(s.key==="talent"&&s.member)params.set("member",s.member);
       const result=await api(endpoint+"/"+s.key+"?"+params);if(!valid(ctx,n))return;
       d=result;if(s.key==="talent")s.member=d.member;display();
-    }catch(err){if(valid(ctx,n)){d=null;content.innerHTML=`<p class="at-empty" role="alert">${error(err)} <button type="button" class="at-minor" data-reload>重新加载</button></p>`;}}
+    }catch(err){if(valid(ctx,n)){d=null;grantsButton.classList.add("hidden");content.innerHTML=`<p class="at-empty" role="alert">${error(err)} <button type="button" class="at-minor" data-reload>重新加载</button></p>`;}}
   }
   async function editor(kind,record,seed={}) {
     if(!d)return;
@@ -68,13 +122,14 @@ export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
   }
   async function history(id) {
     const ctx=who,n=sequence,ticket=++dialogSeq;
-    try{const result=await api(endpoint+"/entries/"+id+"/history?scope="+s.scope);
+    try{const result=await api(endpoint+"/entries/"+id+"/history?scope=self");
       if(!valid(ctx,n)||ticket!==dialogSeq)return;
       show("修订记录",result.versions.map(r=>`<article class="at-version"><small>版本 ${r.version} · ${e(r.updated_at.replace("T"," "))}</small><h4>${e(r.title||kinds[r.kind])}</h4>
         ${[r.note,r.next_action,r.outcome,r.plan,r.measure,r.evidence,r.output,r.levels?.join(" / "),r.requirements?.join(" / "),r.unit?String(r.current)+" / "+r.target+" "+r.unit:""].filter(Boolean).map(t=>`<p>${e(t)}</p>`).join("")}</article>`).join(""));
     }catch(err){if(valid(ctx,n)&&ticket===dialogSeq)toast(err.message);}
   }
   async function grants(){
+    if(!d?.root||who!==context())return;
     const ctx=who,n=sequence,ticket=++dialogSeq;
     try{
       const out=await api(endpoint+"/grants");if(!valid(ctx,n)||ticket!==dialogSeq)return;
@@ -94,6 +149,7 @@ export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
         try{await write("/grants/"+g.id,"DELETE",{version:g.version});if(active()){toast("授权已撤销");await grants();}}catch(ex){err(ex.message);b.disabled=false;}});
     }catch(err){if(valid(ctx,n)&&ticket===dialogSeq)toast(err.message);}
   }
+  grantsButton.addEventListener("click",grants);
   root.addEventListener("click",ev=>{
     const b=ev.target.closest("button");if(!b)return;
     if(b.hasAttribute("data-tm-close")||b.hasAttribute("data-close")){close();return;}
@@ -108,13 +164,11 @@ export function createTeamMaps({root,api,context,toast,escapeHtml:e}) {
     else if(t.filterKind){s.kind=t.filterKind;display();}
     else if(t.add){const parent=d.entries.find(r=>r.id===Number(t.parent||t.goal));editor(t.add,null,{parent_role_id:Number(t.parent)||null,goal_id:Number(t.goal)||null,org_id:parent?.org_id});}
     else if(t.edit){const r=d.entries.find(r=>r.id===Number(t.edit));if(r)editor(r.kind,r);}
-    else if(t.history)history(Number(t.history));else if("grants" in t)grants();
+    else if(t.history)history(Number(t.history));
   });
-  root.addEventListener("change",ev=>{const f=ev.target.dataset.filter;if(!f||who!==context())return;
-    if(f==="axis"){s.axis=Number(ev.target.value);display();return;}
-    if(f==="scope"){s.scope=ev.target.value;s.member=0;s.role=0;s.fromRole=0;}
-    if(f==="month"){if(!ev.target.value)return;s.month=ev.target.value;}
-    if(f==="member"){s.member=Number(ev.target.value);s.kind="all";s.fromRole=0;}load();
+  root.addEventListener("change",ev=>{
+    if(ev.target.dataset.filter!=="month"||who!==context()||!ev.target.value)return;
+    s.month=ev.target.value;load();
   });
   function roleSearch(ev){
     const el=ev.target;if(!el.hasAttribute("data-role-search")||ev.isComposing||!d||who!==context())return;

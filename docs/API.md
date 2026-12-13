@@ -265,4 +265,4 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 ## 四张地图
 
-`GET /api/team-maps` 返回所选组织下的分地图授权范围。页面入口读取 `/api/me` 的 `permissions.operations["team-maps"].view`，不以管理员角色或用户类型推断权限。根管理员通过 `/api/team-maps/grants` 管理授权。读写接口、岗位关联与版本冲突处理见[数据与接口](TEAM_MAPS.md#数据与接口)。
+`GET /api/team-maps` 返回当前团队本层各地图的授权，`root` 表示当前账号是否为地图根管理员。下级授权只在切换到对应团队时生效。上层关联候选仅返回 `references` 中的编号、类型、团队名和标题；目标的 `goal_id` 只能关联上层目标，项目的 `goal_id`、`role_id` 和岗位的 `parent_role_id` 可关联本层或上层。页面入口读取 `/api/me` 的 `permissions.operations["team-maps"].view`，根管理员通过 `/api/team-maps/grants` 管理授权。详见[数据与接口](TEAM_MAPS.md#数据与接口)。
