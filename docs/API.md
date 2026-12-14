@@ -1,5 +1,11 @@
 # Team Loop HTTP API
 
+## CPD 工作流（独立功能分支）
+
+- `GET /api/cpd/summary?from=YYYY-MM-DD&to=YYYY-MM-DD&scope=unit`：受 cpd.view 保护，scope 支持 unit/tree，日期为北京时间启动日，最长 366 天。返回 totals、teams、stages、signals、issues 等；管理员额外返回本级 sources，不返回令牌或摘要。
+- `POST /api/cpd/sources`：仅管理员。JSON 字段 org（当前组织整数 ID）、action（create + name，或 rotate/disable + source）。创建及轮换时一次返回 token。
+- `POST /api/cpd/snapshots`：仅专用 Bearer 凭据，JSON 不超过 16 KiB。字段 version=1、source、profile、run、directory、revision、started/updated（Unix 秒）、stage、status、stages。stages 包含 word/develop/release/package/deploy/it，各含 attempts、done、failed、samples、ms、tokens、known 非负整数。仅新修订生效，返回 ack=[source,profile,run,revision] 和 changed。详见 [接入、权限及传输](CPD_TEAM.md)。
+
 ## 1. 通用约定
 
 - 基础地址：`http://<host>:<port>`；

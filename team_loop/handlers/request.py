@@ -518,6 +518,8 @@ class RequestHandlerMixin:
         return method == "GET" and self.module_for_path(path) in MODULE_KEYS
 
     def module_for_path(self, path):
+        if path.startswith("/api/cpd/"):
+            return "cpd"
         if path.startswith("/api/user-types") or path.startswith("/api/users") or path.startswith("/api/org-units"):
             return "users"
         if path.startswith("/api/members") or path.startswith("/api/team-posts"):
@@ -597,6 +599,8 @@ class RequestHandlerMixin:
         }
 
     def route_api(self, method, path, query):
+        if path == "/api/cpd/snapshots" and method == "POST":
+            return self.receive_cpd()
         if path == "/api/feedback" and method in {"GET", "POST"}:
             return self.feedback(method)
         if path == "/api/health" and method == "GET":
@@ -626,6 +630,11 @@ class RequestHandlerMixin:
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
             action = "view"
         self.require_module(user, self.module_for_path(path), action)
+
+        if path == "/api/cpd/summary" and method == "GET":
+            return self.cpd_summary(user, query)
+        if path == "/api/cpd/sources" and method == "POST":
+            return self.manage_cpd_source(self.require_admin())
 
         if path == "/api/team-posts":
             if method == "POST":

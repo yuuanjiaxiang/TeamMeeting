@@ -1,4 +1,5 @@
 import { createThanksInsights } from "./thanks-insights.js";
+import { createCpdBoard } from "./cpd-board.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
 import { createMorningFollowup, matchesMorningFocus, newestMorningHistory } from "./morning-followup.js";
@@ -118,6 +119,7 @@ const pages = [
   ["members", "👥", "团队成员", "先看人，再看事。成员档案、职责和团队讨论都在这里。"],
   ["moments", "◈", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
   ["dashboard", "⌂", "工作台", "快速查看团队本周重点数据。"],
+  ["cpd", "▥", "CPD 团队看板", "按工作流首次启动日期统计，展示每条运行的最新状态。"],
   ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
   ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
   ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
@@ -132,7 +134,7 @@ const pages = [
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const dateFilterPages = new Set(["dashboard"]);
+const dateFilterPages = new Set(["dashboard", "cpd"]);
 const uiThemes = new Set(["miro", "feishu", "yuque", "linear", "dingtalk"]);
 const teamReactionOptions = ["+1", "👍", "👏", "😊", "🎉", "收到", "辛苦了", "已跟进"];
 const momentCategoryMeta = {
@@ -736,6 +738,7 @@ function renderPageToolbar(id = state.currentPage) {
 }
 
 function applyAuthView() {
+  if (!canAccessPage("cpd")) cpdBoard.reset();
   if (state.user && !isAdminAccount()) setViewMode("user");
   const guest = isGuest();
   const showLogin = guest && state.showLogin;
@@ -886,6 +889,7 @@ function switchPage(id, updateRoute = true) {
     $("#loginEntryBtn")?.classList.remove("hidden");
   }
   thanksInsights.close();
+  if (id !== "cpd") cpdBoard.reset();
   state.currentPage = id;
   if (updateRoute) updatePageInLocation(id);
   $$(".page").forEach((page) => page.classList.toggle("active", page.id === id));
@@ -5146,10 +5150,16 @@ function canLoadPageData(id) {
 }
 
 const pageModules = createPageRegistry();
+const cpdBoard = createCpdBoard({
+  api, escapeHtml, isAdminView, periodQuery, toast,
+  active: () => state.currentPage === "cpd" && canAccessPage("cpd"),
+  context: () => JSON.stringify([authGeneration, state.user?.id, selectedOrganizationPath(), isAdminView()]),
+});
 Object.entries({
     members: loadMembers,
     moments: loadMoments,
     dashboard: loadDashboard,
+    cpd: cpdBoard.load,
     archive: loadArchive,
     morning: loadMorning,
     processes: loadProcesses,

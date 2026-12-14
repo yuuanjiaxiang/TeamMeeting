@@ -1,5 +1,7 @@
 # Team Loop 二次开发指南
 
+独立功能分支的 CPD 接入由 `team_loop/handlers/cpd.py` 负责写入鉴权和组织过滤，`team_loop/cpd.py` 汇总，`static/cpd-board.js` 按需读取。无旧 AI 模块依赖。运行 `python3 scripts/cpd_smoke_test.py` 和 `node scripts/cpd_ui_test.mjs`；跨仓联调见 [CPD_TEAM](CPD_TEAM.md)。
+
 开发前先确认 [分支边界](BRANCHES.md)：团队管理维护在 `main`，AI 看板及采集插件维护在 `codex/ai-audit-dashboard`，不要在主干重新注册 AI 页面、路由、权限或建表初始化。
 
 工作台统计与详情模块见 [DASHBOARD_SCOPE.md](DASHBOARD_SCOPE.md)。详情为原统计接口的可选字段，前端独立在 `static/dashboard-details.js`，不得用下级协调名单替换本级统计范围。

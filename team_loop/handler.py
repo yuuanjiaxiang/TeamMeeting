@@ -1,5 +1,6 @@
 from http.server import BaseHTTPRequestHandler
 from .handlers.feedback import FeedbackHandlerMixin
+from .handlers.cpd import CpdHandlerMixin
 from .handlers.followup import FollowupHandlerMixin
 from .handlers.forum_reads import ForumReadsHandlerMixin
 from .handlers.meeting_batch import MeetingBatchHandlerMixin
@@ -14,6 +15,7 @@ from .handlers import (
 
 
 class Handler(
+    CpdHandlerMixin,
     FeedbackHandlerMixin,
     RequestHandlerMixin,
     FollowupHandlerMixin,

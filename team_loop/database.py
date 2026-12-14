@@ -1099,6 +1099,29 @@ def init_db():
                 updated_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS cpd_sources (
+                id TEXT PRIMARY KEY,
+                org_unit_id INTEGER NOT NULL REFERENCES org_units(id),
+                name TEXT NOT NULL,
+                token_hash TEXT UNIQUE,
+                last_seen INTEGER,
+                UNIQUE(org_unit_id, name)
+            );
+            CREATE TABLE IF NOT EXISTS cpd_runs (
+                source_id TEXT NOT NULL REFERENCES cpd_sources(id),
+                profile INTEGER NOT NULL,
+                run TEXT NOT NULL,
+                directory TEXT NOT NULL,
+                revision INTEGER NOT NULL,
+                started INTEGER NOT NULL,
+                updated INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                stage TEXT NOT NULL,
+                stages TEXT NOT NULL,
+                PRIMARY KEY(source_id, profile, run)
+            );
+            CREATE INDEX IF NOT EXISTS idx_cpd_started ON cpd_runs(source_id, started);
+
             CREATE TABLE IF NOT EXISTS module_permissions (
                 user_type_key TEXT NOT NULL REFERENCES user_types(key) ON DELETE CASCADE,
                 module_key TEXT NOT NULL,

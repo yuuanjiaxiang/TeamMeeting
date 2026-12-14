@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/meeting-workspace.css?v=20260907" />
     <link rel="stylesheet" href="/links-workspace.css?v=20260908" />
     <link rel="stylesheet" href="/dashboard-details.css?v=20260915" />
+    <link rel="stylesheet" href="/cpd-board.css" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261007-six-members-participants" />
   </head>
   <body>
@@ -564,6 +565,18 @@
             </div>
           </div>
 
+          <section id="cpd" class="page">
+            <div class="cpd-toolbar">
+              <label>汇总范围
+                <select id="cpdScope">
+                  <option value="unit">仅本团队</option>
+                  <option value="tree">本团队及可见下级</option>
+                </select>
+              </label>
+              <span id="cpdStamp" role="status"></span>
+            </div>
+            <div id="cpdReport"></div>
+          </section>
           <section id="dashboard" class="page">
             <div class="metrics">
               <div><button type="button" class="dashboard-metric" data-dashboard-detail="scores" aria-haspopup="dialog" disabled><span id="metricScoreLabel">我的红榜 / 黑榜积分</span><strong id="metricScore">红 0 / 黑 0</strong></button></div>
@@ -1433,7 +1446,7 @@
         </section>
       </main>
     </div>
-    <script type="module" src="/app.js?v=20261007-participants-thanks-wall"></script>
+    <script type="module" src="/app.js?v=20261214-cpd"></script>
     <link rel="stylesheet" href="/interaction-fixes.css">
     <script type="module" src="/feedback.js"></script>
   </body>

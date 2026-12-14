@@ -4,6 +4,8 @@ Team Loop 是面向技术项目团队的轻量协作与周例会系统。后端�
 
 ## 分支选择
 
+`feat/cpd-team-dashboard` 提供独立的 [CPD 团队看板与接入说明](docs/CPD_TEAM.md)，用于统计文档转换、自动开发及发布各环节，需单独部署和授权。
+
 `main` 仅保留团队管理功能；AI 工程看板、DSH 采集插件、出口趋势和 A/B 对照独立维护在 `codex/ai-audit-dashboard`。部署前先确认分支，详见 [分支与部署边界](docs/BRANCHES.md)。
 
 ## 主要能力
