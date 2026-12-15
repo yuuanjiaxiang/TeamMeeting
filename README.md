@@ -4,6 +4,8 @@ Team Loop 是面向技术项目团队的轻量协作与周例会系统。后端�
 
 ## 分支选择
 
+当前集成分支 `codex/version-management` 包含白板协作桌面界面、四张地图及[版本管理](docs/RELEASES.md)。运行 `python scripts/releases_demo.py` 即可在独立临时库体验四条整机主干、48 个版本节点和 2,539 条交付记录。正式服务不会写入示例数据。
+
 `main` 是团队管理主干；[四张地图](docs/TEAM_MAPS.md)在 `feat/four-maps` 分支试用；AI 工程看板、DSH 采集插件、出口趋势和 A/B 对照独立维护在 `codex/ai-audit-dashboard`。部署前先确认分支，详见 [分支与部署边界](docs/BRANCHES.md)。
 
 ## 主要能力

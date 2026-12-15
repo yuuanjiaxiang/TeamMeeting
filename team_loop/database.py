@@ -1,4 +1,5 @@
 from .common import *
+from .release_schema import create_release_tables
 
 def ensure_column(conn, table, column, definition):
     columns = [row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()]
@@ -846,6 +847,7 @@ SSO_USERNAME_FALLBACKS = (
 )
 
 SSO_RETURN_VIEWS = {
+    "releases",
     "members", "dashboard", "team-maps", "archive", "morning", "processes", "meetings",
     "shifts", "rules", "thanks", "links", "users", "system",
 }
@@ -1744,6 +1746,7 @@ def init_db():
         migrate_operation_permissions(conn)
         migrate_team_moments_permissions(conn)
         create_team_map_tables(conn)
+        create_release_tables(conn)
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
             admin_salt, admin_hash = make_hash("admin123")

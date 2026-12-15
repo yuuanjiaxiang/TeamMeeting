@@ -9,6 +9,8 @@ Work from the repository root. Preserve the dependency-free Python standard-libr
 
 ## Branch boundary
 
+The integration branch `codex/version-management` combines desktop-only whiteboard UI, four maps and release traceability. Keep it separate from main until promotion is requested. Follow `docs/RELEASES.md`: validate Excel and JSON through the same importer, scope reads and writes by selected team, require confirmation for actual package contents, and never propagate verification across delivery targets.
+
 Read `docs/BRANCHES.md` before branch changes or deployment. `main` excludes the AI dashboard and DSH collector; maintain those only on `codex/ai-audit-dashboard`. Do not re-register their routes, UI, permissions or migrations on main without explicit approval. Preserve existing database tables and client queues during code rollback; use separate checkouts and isolated databases for parallel previews. This boundary does not remove the existing knowledge-base guidance or enterprise SSO.
 
 ## Start every task
@@ -111,6 +113,8 @@ Run at minimum:
 ```powershell
 python -m compileall -q server.py team_loop scripts
 python scripts\team_maps_smoke_test.py
+python scripts\releases_smoke_test.py
+node --check static\releases.js
 python scripts\process_flow_smoke_test.py
 python scripts\organization_scope_smoke_test.py
 python scripts\sso_smoke_test.py

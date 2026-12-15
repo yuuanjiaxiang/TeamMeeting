@@ -16,6 +16,8 @@
 
 ## Gray verification
 
+- For version management, run `python scripts/releases_smoke_test.py` and use the disposable `scripts/releases_demo.py` server to check annual totals, the B / V11 plan vs actual, SR-1024, DI-108, read-only access, and independent target updates. Never seed a shared database.
+
 - Check `/api/health` reports `environment=gray` and `database=ok`.
 - On `feat/four-maps`, run `python scripts/team_maps_smoke_test.py` and verify that only the root can manage grants. Check the position tree, employee drill-down, private revisions, and revocation. After restoring a snapshot, recheck revoked grants before reopening access.
 - Test success, invalid input, repeat action, and permission failure.

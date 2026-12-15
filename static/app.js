@@ -1,4 +1,5 @@
 import { createTeamMaps } from "./team-maps.js";
+import { createReleases } from "./releases.js";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -118,6 +119,7 @@ const pages = [
   ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
   ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
   ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
+  ["releases", "⑂", "版本管理", "整机版本、特性合入与随包交付追溯。"],
   ["meetings", "▦", "会议沙盘", "按会议沉淀议题、参会签到和行动项。"],
   ["shifts", "◷", "机台排班", "用月历查看白班/夜班，并统计周期工时。"],
   ["rules", "★", "红黑榜", "发布规则、记录积分，并按时间查看排行。"],
@@ -778,6 +780,7 @@ function applyAuthView() {
 async function transitionToLoggedOut(showLogin = true, refresh = true) {
   const generation = ++authGeneration;
   teamMaps.leave();
+  releases.leave();
   dashboardDetails.clear();
   document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
   document.querySelectorAll('.modal').forEach((modal) => {
@@ -859,6 +862,7 @@ function switchPage(id, updateRoute = true) {
   }
   thanksInsights.close();
   if (state.currentPage === "team-maps" && id !== "team-maps") teamMaps.leave();
+  if (state.currentPage === "releases" && id !== "releases") releases.leave();
   state.currentPage = id;
   if (updateRoute) updatePageInLocation(id);
   $$(".page").forEach((page) => page.classList.toggle("active", page.id === id));
@@ -5132,6 +5136,14 @@ const teamMaps = createTeamMaps({
   openWorkbench: () => openTeamMapsRelatedPage(canAccessPage("dashboard") ? "dashboard" : "members"),
 });
 
+const releases = createReleases({
+  root: $("#releases"), api, canOperate, toast, escapeHtml,
+  invalidate: () => requestScheduler.invalidate(),
+  context: () => state.currentPage === "releases" && canAccessPage("releases")
+    ? JSON.stringify([authGeneration, state.user?.id, selectedOrganizationPath(), state.viewMode, state.permissionPreview?.key])
+    : "",
+});
+
 const pageModules = createPageRegistry();
 Object.entries({
     members: loadMembers,
@@ -5141,6 +5153,7 @@ Object.entries({
     archive: loadArchive,
     morning: loadMorning,
     processes: loadProcesses,
+    releases: releases.load,
     meetings: loadMeetings,
     shifts: loadShifts,
     rules: loadRulesAndScores,

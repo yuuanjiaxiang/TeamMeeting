@@ -213,6 +213,10 @@ python scripts\db_snapshot.py `
 
 `thank_you_insights` 按 `(org_unit_id, period_from, period_to, receiver_id)` 保存 TOP3 月度/年度分析。`fingerprint` 基于经过组织/参与范围过滤的原始感谢内容和接收者名称；`report_json` 保存关键词、频次、摘要和原文示例，`generated_at` 为 UTC 时间。原始记录修改、删除、人员调组或参与范围改变后，只读取指纹一致的报告；不一致时即时重新分析。周任务在一个事务中刷新所有有效组织的月度和年度报告，数据库备份/回滚会一并包含缓存。
 
+## 版本管理
+
+启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点；`rel_feature.origin` 指向来源；`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证/交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。`rel_version` 是并发写入的团队修订号，不是整机版本号。恢复时使用完整数据库，不能只恢复部分关系表。
+
 ## 四张地图与恢复
 
 `atlas_authority` 固定根账号，`atlas_grants` 存储账号、组织和地图授权，`atlas_entries` 与 `atlas_versions` 保存业务记录及修订快照。旧版 `team_map_*` 表保留，不自动转换为员工档案。详见[数据与接口](TEAM_MAPS.md#数据与接口)。

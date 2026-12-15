@@ -1,0 +1,104 @@
+"""Bounded reads for the year matrix, packages, search and single-feature drilldown."""
+from .common import AppError, rows_to_list
+from .release_import import methods
+
+DATE = "coalesce(n.packed,n.pack_plan)"
+JOIN = """ FROM rel_route r JOIN rel_revision v ON v.id=r.revision
+           JOIN rel_feature f ON f.id=v.feature JOIN rel_node n ON n.id=r.target """
+SCOPE = {"plan": "r.planned=1", "actual": "r.confirmed=1", "missing": "r.planned=1 AND r.confirmed=0"}
+
+
+def calendar(db, org, query):
+    years = [r[0] for r in db.execute(f"""SELECT DISTINCT substr({DATE},1,4) AS y
+        FROM rel_node n WHERE org=? ORDER BY y DESC""", (org,))]
+    year = query.get("year") or (years[0] if years else "")
+    nodes = rows_to_list(db.execute(f"""SELECT n.*, {DATE} AS stamp, t.name AS model,
+        count(CASE WHEN r.planned=1 THEN 1 END) AS planned, coalesce(sum(r.confirmed),0) AS actual,
+        count(CASE WHEN r.planned=1 AND r.confirmed=0 THEN 1 END) AS missing
+        FROM rel_node n JOIN rel_trunk t ON t.org=n.org AND t.code=n.trunk
+        LEFT JOIN rel_route r ON r.org=n.org AND r.target=n.id
+        WHERE n.org=? AND substr({DATE},1,4)=? GROUP BY n.id ORDER BY n.trunk,stamp,n.code""", (org, year)))
+    return dict(years=years, year=year, nodes=nodes, methods=methods(db, org))
+
+
+def package(db, org, query):
+    scope = SCOPE.get(query.get("scope", "plan"))
+    node, sub = query.get("id"), query.get("sub")
+    try:
+        page = min(1000000, max(1, int(query.get("page", "1"))))
+    except ValueError:
+        raise AppError(400, "页码无效") from None
+    if not scope or not db.execute("SELECT id FROM rel_node WHERE id=? AND org=?", (node, org)).fetchone():
+        raise AppError(404, "未找到该版本或范围")
+    base = " WHERE r.org=? AND r.target=?"
+    args = [org, node]
+    groups = rows_to_list(db.execute("""SELECT f.subsystem, sum(r.planned) AS plan,
+        sum(r.confirmed) AS actual, sum(r.planned=1 AND r.confirmed=0) AS missing"""
+        + JOIN + base + " GROUP BY f.subsystem ORDER BY f.subsystem", args))
+    if sub:
+        base += " AND f.subsystem=?"
+        args.append(sub)
+    where = base + " AND " + scope
+    counts = dict(db.execute("""SELECT count(DISTINCT CASE WHEN t.kind='sr' THEN t.id END) AS sr,
+        count(DISTINCT CASE WHEN t.kind='issue' THEN t.id END) AS issues""" + JOIN +
+        " JOIN rel_link l ON l.route=r.id JOIN rel_ticket t ON t.id=l.ticket" + where, args).fetchone())
+    size = 12
+    items = rows_to_list(db.execute("""SELECT r.*, f.name, f.code, f.subsystem, v.code AS rev,
+        o.trunk AS source, o.version AS origin_version,
+        count(CASE WHEN t.kind='sr' THEN 1 END) AS sr, count(CASE WHEN t.kind='issue' THEN 1 END) AS issues"""
+        + JOIN + """ JOIN rel_node o ON o.id=f.origin LEFT JOIN rel_link l ON l.route=r.id
+        LEFT JOIN rel_ticket t ON t.id=l.ticket""" + where +
+        " GROUP BY r.id ORDER BY r.confirmed,r.merged IS NULL,f.code,v.code LIMIT ? OFFSET ?",
+        (*args, size, (page-1)*size)))
+    return dict(groups=groups, counts=counts, items=items, page=page, size=size)
+
+
+def trace(db, org, query):
+    route = db.execute("SELECT r.id,v.feature"+JOIN+" WHERE r.id=? AND r.org=?", (query.get("id"), org)).fetchone()
+    feature = route["feature"] if route else query.get("feature")
+    f = db.execute(f"""SELECT f.*,o.trunk,o.code AS source,o.version,coalesce(o.packed,o.pack_plan) AS stamp
+        FROM rel_feature f JOIN rel_node o ON o.id=f.origin WHERE f.id=? AND f.org=?""",
+        (feature, org)).fetchone()
+    if not f:
+        raise AppError(404, "未找到特性或交付记录")
+    revisions = [row[0] for row in db.execute("SELECT code FROM rel_revision WHERE org=? AND feature=? ORDER BY id",
+                                              (org, f["id"]))]
+    targets = rows_to_list(db.execute(f"""SELECT r.*,v.code AS rev,n.trunk,n.code,n.version,n.packed,
+        n.pack_plan,n.tested,n.test_plan,{DATE} AS stamp""" + JOIN +
+        " WHERE r.org=? AND f.id=? ORDER BY stamp,n.trunk,v.code", (org, f["id"])))
+    if not route:
+        return dict(feature=dict(f), revisions=revisions, targets=targets, links=[], related=[])
+    links = rows_to_list(db.execute("""SELECT l.*, t.source,t.number,t.kind,t.title,t.progress,
+        a.code AS verified_node, b.code AS delivered_node FROM rel_link l JOIN rel_ticket t ON t.id=l.ticket
+        LEFT JOIN rel_node a ON a.id=l.verified_at LEFT JOIN rel_node b ON b.id=l.delivered_at
+        WHERE l.org=? AND l.route=? ORDER BY t.kind DESC,t.number""", (org, route["id"])))
+    related = rows_to_list(db.execute("""SELECT l.ticket,r.id,n.trunk,n.version,v.code AS rev,
+        f.code,l.verification,l.delivery FROM rel_link current
+        JOIN rel_link l ON l.ticket=current.ticket AND l.org=current.org
+        JOIN rel_route r ON r.id=l.route JOIN rel_node n ON n.id=r.target
+        JOIN rel_revision v ON v.id=r.revision JOIN rel_feature f ON f.id=v.feature
+        WHERE current.org=? AND current.route=? ORDER BY n.trunk,n.version""", (org, route["id"])))
+    return dict(feature=dict(f), revisions=revisions, targets=targets, links=links, related=related)
+
+
+def search(db, org, query):
+    term = query.get("q", "").strip()
+    if not term or len(term) > 100:
+        return {"matches": []}
+    result = rows_to_list(db.execute(f"""SELECT n.id AS node,n.trunk,n.version,n.code,{DATE} AS stamp
+        FROM rel_node n WHERE n.org=? AND instr(lower(n.trunk||' '||n.version||' '||n.code),lower(?))
+        ORDER BY stamp DESC LIMIT 12""", (org, term)))
+    result.extend(rows_to_list(db.execute(f"""SELECT f.id AS feature, n.id AS node, n.trunk,n.version,
+        {DATE} AS stamp, f.code, f.name, v.code AS rev
+        FROM rel_feature f JOIN rel_node n ON n.id=f.origin JOIN rel_revision v ON v.feature=f.id
+        WHERE f.org=? AND instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?))
+        AND NOT EXISTS (SELECT 1 FROM rel_route r WHERE r.org=f.org AND r.revision=v.id)
+        ORDER BY f.code=? DESC,stamp DESC LIMIT 12""", (org, term, term))))
+    result.extend(rows_to_list(db.execute(f"""SELECT r.id AS route,r.target AS node, n.trunk,n.version,
+        {DATE} AS stamp, f.code, f.name, v.code AS rev,t.number,t.source""" + JOIN +
+        """ LEFT JOIN rel_link l ON l.org=r.org AND l.route=r.id
+        LEFT JOIN rel_ticket t ON t.id=l.ticket AND instr(lower(t.number),lower(?))
+        WHERE r.org=? AND (t.id IS NOT NULL OR instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?)))
+        GROUP BY r.id,t.id ORDER BY t.number=? DESC,f.code=? DESC,stamp DESC LIMIT 24""",
+        (term, org, term, term, term))))
+    return {"matches": result}

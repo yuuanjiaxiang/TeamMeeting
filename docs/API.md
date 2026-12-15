@@ -263,6 +263,20 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 已有会议可由管理员点击“更新参会人”修改名单（PATCH `/api/meetings/{id}` 的 `participant_user_ids`）；至少一位当前团队有效成员。移除成员后，其原签到记录保留，但不计入当前名单统计。普通成员和管理员均可为当前团队本场受邀成员代签到（POST `/api/meetings/{id}/attendance`），普通成员不提交乐捐金额或收款状态，这些财务信息仅管理员可修改。上级继承会议、已结束或归档会议只读；管理员重新开启后可修改。访客不允许签到。Thank You TOP3 小心心展开关键词词云，以字号表示频率，悬停可查看提及次数；默认每周更新。
 
+## 版本管理
+
+以下接口以 `/api/releases/` 为前缀，使用本团队权限和 `X-Team-Org-Path`。读取结果含团队数据修订号 `serial`，PATCH 时带回，过期返回 409。
+
+| 方法与路径 | 用途 |
+|---|---|
+| GET calendar?year=2026 | 年份、节点及计数、验证策略 |
+| GET package?id=节点ID&scope=plan&sub=子系统&page=1 | plan / actual / missing，子系统和页码可选，每页 12 条，工单数按范围去重 |
+| GET search?q=关键字 | 跨年查节点、分支、子系统版本、SR 与问题单 |
+| GET trace?id=交付记录ID 或 trace?feature=特性ID | 单个特性及其目标列表；指定交付记录另含该目标的工单与其他关联 |
+| GET template?sample=1 | Base64 工作簿，省略 sample 为空模板 |
+| POST preview、apply | 文件或工单 JSON 两阶段导入，详见[约定与示例](RELEASES.md) |
+| PATCH route、sr、strategy | 合入记录 id 和 confirmed（可附 plan、merged）；SR 关联 id 和 strategy、verification、verified_node、delivery、evidence；添加策略 name |
+
 ## 四张地图
 
 `GET /api/team-maps` 返回当前团队本层各地图的授权，`root` 表示当前账号是否为地图根管理员。下级授权只在切换到对应团队时生效。上层关联候选仅返回 `references` 中的编号、类型、团队名和标题；目标的 `goal_id` 只能关联上层目标，项目的 `goal_id`、`role_id` 和岗位的 `parent_role_id` 可关联本层或上层。页面入口读取 `/api/me` 的 `permissions.operations["team-maps"].view`，根管理员通过 `/api/team-maps/grants` 管理授权。详见[数据与接口](TEAM_MAPS.md#数据与接口)。

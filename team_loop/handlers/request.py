@@ -518,6 +518,8 @@ class RequestHandlerMixin:
         return method == "GET" and self.module_for_path(path) in MODULE_KEYS
 
     def module_for_path(self, path):
+        if path == "/api/releases" or path.startswith("/api/releases/"):
+            return "releases"
         if path == "/api/team-maps" or path.startswith("/api/team-maps/"):
             return "team-maps"
         if path.startswith("/api/user-types") or path.startswith("/api/users") or path.startswith("/api/org-units"):
@@ -632,6 +634,8 @@ class RequestHandlerMixin:
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
             action = "view"
         self.require_module(user, self.module_for_path(path), action)
+        if parts[:2] == ["api", "releases"]:
+            return self.route_releases(user, method, parts[2:], query)
 
         if path == "/api/team-posts":
             if method == "POST":
