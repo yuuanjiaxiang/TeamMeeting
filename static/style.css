@@ -421,28 +421,6 @@ body[data-theme] .moment-story-toggle {
   .moment-card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
-@media (max-width: 720px) {
-  .moments-head,
-  .moments-head-actions,
-  .moments-toolbar { align-items: stretch; flex-direction: column; }
-  .moments-head-actions > button,
-  .moment-view-switch,
-  .moments-toolbar select,
-  .moments-search { width: 100%; max-width: none; }
-  .moment-view-switch button { flex: 1; }
-  .moments-result-count { margin-left: 0; }
-  .moment-card-grid { grid-template-columns: 1fr; }
-  .moment-timeline::before { left: 7px; }
-  .moment-timeline-row { grid-template-columns: 16px minmax(0, 1fr); gap: 10px; }
-  .moment-timeline-date { grid-column: 2; padding-top: 0; text-align: left; }
-  .moment-timeline-dot { grid-column: 1; grid-row: 1 / span 2; margin-top: 4px; }
-  .moment-card.timeline-card { grid-column: 2; grid-template-columns: 1fr; }
-  .moment-card.timeline-card .moment-image-stack,
-  .moment-card.timeline-card .moment-image-empty { min-height: 180px; }
-  .moment-edit-grid { grid-template-columns: 1fr; }
-  .moment-image-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
 /* Team moments: achievement wall */
 .moments-panel,
 body[data-theme] .moments-panel {
@@ -475,7 +453,7 @@ body[data-theme] .moments-panel {
 
 .moments-head h2 {
   color: #fff;
-  font-size: clamp(28px, 3vw, 40px);
+  font-size: 24px;
   line-height: 1.2;
 }
 
@@ -857,32 +835,6 @@ body[data-theme] .moment-gallery-thumbs button {
   .moment-card.moment-featured { grid-column: span 2; }
 }
 
-@media (max-width: 720px) {
-  .moments-head { min-height: 0; padding: 24px 20px; }
-  .moments-head h2 { font-size: 28px; }
-  .moment-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 20px; }
-  .moment-summary-item { padding: 14px 12px; }
-  .moment-summary-item:nth-child(2) { border-right: 0; }
-  .moment-summary-item:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
-  .moment-summary-item:nth-child(3) { padding-left: 0; }
-  .moments-toolbar { padding: 20px; }
-  .moment-card-grid,
-  .moment-timeline,
-  .moment-empty { margin-right: 16px; margin-left: 16px; }
-  .moment-card.moment-featured { grid-column: span 1; display: block; }
-  .moment-card.moment-featured .moment-image-stack,
-  .moment-card.moment-featured .moment-image-empty { height: 210px; min-height: 0; }
-  .moment-card.moment-featured .moment-card-body { display: block; padding: 16px; }
-  .moment-card.moment-featured h3 { font-size: 20px; }
-  .moment-gallery-modal { padding: 10px; }
-  .moment-gallery-card { max-height: calc(100vh - 20px); }
-  .moment-gallery-stage { height: 56vh; min-height: 260px; }
-  .moment-gallery-nav,
-  body[data-theme] .moment-gallery-nav { width: 38px; min-height: 46px; }
-  .moment-gallery-nav.previous { left: 8px; }
-  .moment-gallery-nav.next { right: 8px; }
-}
-
 * {
   box-sizing: border-box;
 }
@@ -892,7 +844,7 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--ink);
-  font-family: "Inter", "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
+  font: 14px/1.5 "Noto Sans", "Inter", "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
   letter-spacing: 0;
 }
 
@@ -1070,7 +1022,8 @@ body.modal-open {
   display: grid;
   grid-template-columns: 228px 1fr;
   min-height: 100vh;
-  min-width: 0;
+  /* Leave room for a classic scrollbar at a 1024px window width. */
+  min-width: 1000px;
 }
 
 .sidebar {
@@ -1169,20 +1122,6 @@ nav {
   border-top: 1px solid var(--line);
   display: grid;
   gap: 10px;
-}
-
-.theme-switcher {
-  display: grid;
-  gap: 6px;
-}
-
-.theme-switcher span {
-  font-size: 12px;
-  color: var(--subtle);
-}
-
-.theme-switcher select {
-  min-height: 34px;
 }
 
 main {
@@ -3643,7 +3582,7 @@ th {
 
 .member-profile h3 {
   margin: 0 0 5px;
-  font-size: 18px;
+  font-size: 16px;
 }
 
 .member-account {
@@ -5072,45 +5011,7 @@ th {
   min-height: 64px;
 }
 
-@media (max-width: 760px) {
-  .meeting-agenda-picker-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .meeting-agenda-option,
-  .preset-row-main,
-  .preset-row-advanced > div,
-  .meeting-attendance-list .attendance-row {
-    grid-template-columns: 1fr;
-  }
-
-  .meeting-agenda-option-meta,
-  .preset-row-main > span {
-    text-align: left;
-  }
-
-  .meeting-attendance-summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .meeting-create-form {
-    grid-template-columns: 1fr;
-  }
-
-  .meeting-create-title-field,
-  .meeting-create-summary-field,
-  .meeting-create-actions {
-    grid-column: auto;
-  }
-
-  .meeting-calendar-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 980px) {
+@media (max-width: 1180px) {
   .meeting-flow { grid-template-columns: 1fr; }
   .meeting-flow-step { grid-template-columns: 24px minmax(0, 1fr); }
   .meeting-readiness { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -6288,21 +6189,6 @@ th {
   width: min(210px, 100%);
 }
 
-@media (max-width: 980px) {
-  .user-management-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .user-search-field,
-  .user-filter-result {
-    grid-column: 1 / -1;
-  }
-
-  .user-filter-result {
-    justify-self: start;
-  }
-}
-
 .user-account-modal-card {
   width: min(620px, 94vw);
 }
@@ -6982,50 +6868,6 @@ th {
   font-size: 11px;
 }
 
-@media (max-width: 900px) {
-  .sso-setup-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .sso-config-readiness {
-    min-width: 0;
-  }
-
-  .sso-endpoint-stack {
-    grid-template-columns: 1fr;
-  }
-
-  .sso-save-actions {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .sso-persisted-state {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 620px) {
-  .sso-mode-field .setting-field {
-    grid-template-columns: 1fr;
-  }
-
-  .sso-config-section > div:first-child {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .sso-provider-note {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .sso-save-actions,
-  .sso-diagnostic-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
 .toast {
   position: fixed;
   top: 18px;
@@ -7061,30 +6903,6 @@ details.panel > :not(summary) {
   margin: 16px;
 }
 
-body[data-theme="miro"] {
-  --bg: #ffffff;
-  --panel: #ffffff;
-  --panel-soft: #f8f9ff;
-  --ink: #1c1c1e;
-  --muted: #555a6a;
-  --subtle: #a5a8b5;
-  --line: #e0e2e8;
-  --blue: #5b76fe;
-  --green: #00b473;
-  --red: #e5484d;
-  --orange: #f59e0b;
-  --purple: #7b61ff;
-  --miro-coral: #ffc6c6;
-  --miro-rose: #ffd8f4;
-  --miro-teal: #c3faf5;
-  --miro-orange: #ffe6cd;
-  --miro-pink: #fde0f0;
-  --miro-ring: rgb(224, 226, 232);
-  --shadow: 0 0 0 1px var(--miro-ring);
-  --shadow-soft: 0 0 0 1px var(--miro-ring);
-  font-family: "Noto Sans", "Inter", "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
-}
-
 body[data-theme="miro"] .app-shell {
   background-color: #fff;
   background-image:
@@ -7110,12 +6928,11 @@ body[data-theme="miro"] .brand {
 
 body[data-theme="miro"] .brand strong {
   color: var(--ink);
-  font-size: 18px;
+  font-size: 16px;
 }
 
 body[data-theme="miro"] .brand span,
-body[data-theme="miro"] .user-box div,
-body[data-theme="miro"] .theme-switcher span {
+body[data-theme="miro"] .user-box div {
   color: var(--slate, var(--muted));
 }
 
@@ -7131,7 +6948,7 @@ body[data-theme="miro"] nav {
 }
 
 body[data-theme="miro"] .nav-item {
-  min-height: 40px;
+  min-height: 36px;
   border-radius: 8px;
   color: var(--ink);
   font-weight: 700;
@@ -7178,7 +6995,7 @@ body[data-theme="miro"] .topbar::after {
 body[data-theme="miro"] .topbar h1,
 body[data-theme="miro"] .login-panel h1 {
   color: var(--ink);
-  font-size: 40px;
+  font-size: 26px;
   line-height: 1.15;
   font-weight: 800;
 }
@@ -7186,7 +7003,7 @@ body[data-theme="miro"] .login-panel h1 {
 body[data-theme="miro"] .topbar p,
 body[data-theme="miro"] .panel-title p {
   color: var(--muted);
-  font-size: 16px;
+  font-size: 13px;
 }
 
 body[data-theme="miro"] button,
@@ -7260,7 +7077,7 @@ body[data-theme="miro"] textarea {
   background: #fff;
   border: 1px solid #e9eaef;
   border-radius: 8px;
-  padding: 10px 14px;
+  padding: 7px 10px;
 }
 
 body[data-theme="miro"] input:focus,
@@ -7290,7 +7107,7 @@ body[data-theme="miro"] .panel {
 }
 
 body[data-theme="miro"] .panel h2 {
-  font-size: 24px;
+  font-size: 18px;
   line-height: 1.15;
   font-weight: 800;
 }
@@ -7554,721 +7371,6 @@ body[data-theme="miro"] .suggestion:nth-child(4n + 3) {
 body[data-theme="miro"] .link-card:nth-child(4n + 4),
 body[data-theme="miro"] .suggestion:nth-child(4n + 4) {
   background: var(--miro-coral);
-}
-
-body[data-theme="feishu"] {
-  --bg: #f7f8fb;
-  --panel: #ffffff;
-  --panel-soft: #fbfcff;
-  --ink: #172033;
-  --muted: #667085;
-  --subtle: #98a2b3;
-  --line: #e7ebf2;
-  --blue: #2f6bff;
-  --green: #12b886;
-  --red: #f04438;
-  --orange: #f79009;
-  --purple: #8b5cf6;
-  --shadow: 0 8px 24px rgba(23, 32, 51, 0.06);
-  --shadow-soft: 0 1px 2px rgba(23, 32, 51, 0.05);
-}
-
-body[data-theme="feishu"] .brand-mark,
-body[data-theme="feishu"] .login-logo {
-  background: linear-gradient(135deg, #2f6bff, #12b886);
-}
-
-body[data-theme="feishu"] .app-shell {
-  background: linear-gradient(180deg, #f5f8ff 0, #f7f8fb 230px);
-}
-
-body[data-theme="feishu"] .sidebar {
-  margin: 14px 0 14px 14px;
-  height: calc(100vh - 28px);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(23, 32, 51, 0.06);
-}
-
-body[data-theme="feishu"] .content {
-  padding: 28px 30px 38px;
-}
-
-body[data-theme="feishu"] .topbar {
-  background: rgba(255, 255, 255, 0.78);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 18px;
-  box-shadow: var(--shadow-soft);
-}
-
-body[data-theme="feishu"] .nav-item {
-  border-radius: 8px;
-}
-
-body[data-theme="feishu"] .nav-item.active {
-  box-shadow: inset 3px 0 0 var(--blue);
-}
-
-body[data-theme="feishu"] .panel,
-body[data-theme="feishu"] .member-card,
-body[data-theme="feishu"] .metrics div {
-  border-radius: 8px;
-}
-
-body[data-theme="feishu"] .page.active {
-  gap: 18px;
-}
-
-body[data-theme="feishu"] .member-layout {
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-}
-
-body[data-theme="feishu"] .member-card.profile-only {
-  min-height: 0;
-}
-
-body[data-theme="feishu"] .member-profile {
-  border-right: 0;
-  background: linear-gradient(180deg, #ffffff 0, #fbfcff 100%);
-}
-
-body[data-theme="feishu"] .meeting-workbench {
-  grid-template-columns: 340px minmax(0, 1fr);
-}
-
-body[data-theme="feishu"] .panel-title {
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-}
-
-body[data-theme="yuque"] {
-  --bg: #f7faf8;
-  --panel: #ffffff;
-  --panel-soft: #fbfdfb;
-  --ink: #1f2a24;
-  --muted: #5f6f66;
-  --subtle: #92a19a;
-  --line: #e3ece6;
-  --blue: #19a463;
-  --green: #19a463;
-  --red: #d9463f;
-  --orange: #d98716;
-  --purple: #6b7bd8;
-  --shadow: 0 10px 30px rgba(31, 42, 36, 0.05);
-  --shadow-soft: none;
-}
-
-body[data-theme="yuque"] .content {
-  max-width: 1180px;
-  padding: 46px 54px 60px;
-}
-
-body[data-theme="yuque"] .sidebar,
-body[data-theme="yuque"] .panel,
-body[data-theme="yuque"] .metrics div,
-body[data-theme="yuque"] .member-card,
-body[data-theme="yuque"] .calendar {
-  box-shadow: none;
-}
-
-body[data-theme="yuque"] .sidebar {
-  background: #fbfdfb;
-  border-right: 0;
-  box-shadow: inset -1px 0 0 #edf2ee;
-}
-
-body[data-theme="yuque"] .brand-mark,
-body[data-theme="yuque"] .login-logo {
-  background: #19a463;
-}
-
-body[data-theme="yuque"] .nav-item.active {
-  background: #edf8f1;
-  border-color: #ccebd7;
-  color: #138452;
-}
-
-body[data-theme="yuque"] .panel {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 1px solid var(--line);
-  padding: 22px 0;
-}
-
-body[data-theme="yuque"] .topbar h1,
-body[data-theme="yuque"] .login-panel h1 {
-  font-size: 30px;
-}
-
-body[data-theme="yuque"] .topbar {
-  display: block;
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 24px;
-  margin-bottom: 8px;
-}
-
-body[data-theme="yuque"] .toolbar {
-  justify-content: flex-start;
-  margin-top: 18px;
-}
-
-body[data-theme="yuque"] .page.active {
-  gap: 0;
-}
-
-body[data-theme="yuque"] .member-layout {
-  grid-template-columns: minmax(0, 920px);
-  gap: 0;
-}
-
-body[data-theme="yuque"] .member-card,
-body[data-theme="yuque"] .meeting-list-item,
-body[data-theme="yuque"] .detail-section,
-body[data-theme="yuque"] .detail-card,
-body[data-theme="yuque"] .admin-block,
-body[data-theme="yuque"] .metrics div,
-body[data-theme="yuque"] .rule-column {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-
-body[data-theme="yuque"] .calendar,
-body[data-theme="yuque"] table {
-  border-radius: 0;
-  border-left: 0;
-  border-right: 0;
-}
-
-body[data-theme="yuque"] .nav-item {
-  min-height: 34px;
-  padding-left: 6px;
-  border-radius: 6px;
-}
-
-body[data-theme="yuque"] .member-card.profile-only {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-}
-
-body[data-theme="yuque"] .member-card:hover {
-  transform: none;
-  box-shadow: none;
-}
-
-body[data-theme="yuque"] .member-profile {
-  background: transparent;
-  padding: 22px 0;
-}
-
-body[data-theme="yuque"] .team-chat-panel {
-  margin-top: 12px;
-  padding-top: 26px;
-}
-
-body[data-theme="yuque"] .chat-list,
-body[data-theme="yuque"] .team-chat-list {
-  background: transparent;
-  border-left: 0;
-  border-right: 0;
-  border-radius: 0;
-}
-
-body[data-theme="yuque"] .meeting-workbench {
-  grid-template-columns: 1fr;
-}
-
-body[data-theme="yuque"] .meeting-list-panel {
-  position: static;
-}
-
-body[data-theme="yuque"] .meeting-list {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-}
-
-body[data-theme="linear"] {
-  --bg: #0f1117;
-  --panel: #151821;
-  --panel-soft: #10131a;
-  --ink: #f4f5f7;
-  --muted: #a3a9b7;
-  --subtle: #6f7787;
-  --line: #252a35;
-  --blue: #5e6ad2;
-  --green: #20b486;
-  --red: #ef4444;
-  --orange: #f59e0b;
-  --purple: #8b5cf6;
-  --shadow: 0 18px 40px rgba(0, 0, 0, 0.26);
-  --shadow-soft: 0 1px 0 rgba(255, 255, 255, 0.04);
-}
-
-body[data-theme="linear"] .sidebar {
-  background: #0b0d12;
-  border-right-color: #242833;
-}
-
-body[data-theme="linear"] .brand strong,
-body[data-theme="linear"] .nav-item {
-  color: #f4f5f7;
-}
-
-body[data-theme="linear"] .brand span,
-body[data-theme="linear"] .user-box div,
-body[data-theme="linear"] .theme-switcher span,
-body[data-theme="linear"] .nav-item span {
-  color: #9aa3b2;
-}
-
-body[data-theme="linear"] .user-box {
-  border-top-color: #262b36;
-}
-
-body[data-theme="linear"] .brand-mark,
-body[data-theme="linear"] .login-logo {
-  background: linear-gradient(135deg, #5e6ad2, #20b486);
-  box-shadow: 0 12px 28px rgba(94, 106, 210, 0.25);
-}
-
-body[data-theme="linear"] .nav-item.active {
-  background: #1b2230;
-  border-color: #303b55;
-  color: #aeb7ff;
-}
-
-body[data-theme="linear"] .sidebar button.ghost,
-body[data-theme="linear"] .sidebar select {
-  background: #171b23;
-  color: #f4f5f7;
-  border-color: #2a303b;
-}
-
-body[data-theme="linear"] .panel,
-body[data-theme="linear"] .member-card,
-body[data-theme="linear"] .meeting-list-item,
-body[data-theme="linear"] .calendar {
-  border-color: #252a35;
-}
-
-body[data-theme="linear"] .content {
-  max-width: 1440px;
-}
-
-body[data-theme="linear"] .topbar {
-  background: #151821;
-  border: 1px solid #252a35;
-  border-radius: 10px;
-  padding: 16px;
-}
-
-body[data-theme="linear"] .panel,
-body[data-theme="linear"] .member-card,
-body[data-theme="linear"] .metrics div,
-body[data-theme="linear"] .meeting-list-item,
-body[data-theme="linear"] .detail-section,
-body[data-theme="linear"] .detail-card,
-body[data-theme="linear"] .admin-block,
-body[data-theme="linear"] .rule-column,
-body[data-theme="linear"] table,
-body[data-theme="linear"] .calendar {
-  background: #151821;
-  color: var(--ink);
-}
-
-body[data-theme="linear"] input,
-body[data-theme="linear"] select,
-body[data-theme="linear"] textarea {
-  background: #0f1117;
-  color: var(--ink);
-  border-color: #2a303c;
-}
-
-body[data-theme="linear"] th,
-body[data-theme="linear"] .weekday,
-body[data-theme="linear"] .day-cell.other,
-body[data-theme="linear"] .topic-column,
-body[data-theme="linear"] .chat-list,
-body[data-theme="linear"] .meeting-kpis div {
-  background: #10131a;
-}
-
-body[data-theme="linear"] td,
-body[data-theme="linear"] th,
-body[data-theme="linear"] .weekday,
-body[data-theme="linear"] .day-cell,
-body[data-theme="linear"] .member-profile,
-body[data-theme="linear"] .chat-title {
-  border-color: #252a35;
-}
-
-body[data-theme="linear"] .member-profile,
-body[data-theme="linear"] .chat-bubble,
-body[data-theme="linear"] .item,
-body[data-theme="linear"] .rank-row,
-body[data-theme="linear"] .suggestion,
-body[data-theme="linear"] .link-card,
-body[data-theme="linear"] .setting-field,
-body[data-theme="linear"] .attendance-row,
-body[data-theme="linear"] .preset-row,
-body[data-theme="linear"] .topic-item {
-  background: #191d27;
-  border-color: #252a35;
-}
-
-body[data-theme="linear"] .nav-item.active {
-  box-shadow: inset 3px 0 0 #5e6ad2;
-}
-
-body[data-theme="linear"] .metrics div::before {
-  background: #5e6ad2;
-}
-
-body[data-theme="linear"] .page.active {
-  gap: 12px;
-}
-
-body[data-theme="linear"] .member-layout {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-body[data-theme="linear"] .member-card.profile-only {
-  border-left: 3px solid #5e6ad2;
-}
-
-body[data-theme="linear"] .member-card:hover,
-body[data-theme="linear"] .meeting-list-item:hover {
-  border-color: #3a4260;
-  transform: none;
-}
-
-body[data-theme="linear"] .meeting-workbench {
-  grid-template-columns: 320px minmax(0, 1fr);
-}
-
-body[data-theme="linear"] .meeting-scope-toggle {
-  background: #10131a;
-  border-color: #2a303b;
-}
-
-body[data-theme="linear"] .meeting-scope-toggle button {
-  color: #a3a9b7;
-}
-
-body[data-theme="linear"] .meeting-scope-toggle button.active {
-  background: #252b38;
-  color: #f4f5f7;
-  box-shadow: none;
-}
-
-body[data-theme="linear"] .morning-choice-btn {
-  background: #10131a;
-  border-color: #2a303c;
-  color: #a3a9b7;
-}
-
-body[data-theme="linear"] .morning-choice-btn.status-doing {
-  background: rgba(245, 158, 11, 0.12);
-  border-color: rgba(245, 158, 11, 0.34);
-  color: #fbbf24;
-}
-
-body[data-theme="linear"] .morning-choice-btn.status-risk,
-body[data-theme="linear"] .morning-choice-btn.priority-high {
-  background: rgba(239, 68, 68, 0.12);
-  border-color: rgba(239, 68, 68, 0.38);
-  color: #fca5a5;
-}
-
-body[data-theme="linear"] .morning-choice-btn.status-done {
-  background: rgba(18, 185, 129, 0.12);
-  border-color: rgba(18, 185, 129, 0.34);
-  color: #6ee7b7;
-}
-
-body[data-theme="linear"] .morning-choice-btn.priority-normal {
-  background: rgba(94, 106, 210, 0.14);
-  border-color: rgba(94, 106, 210, 0.42);
-  color: #aeb7ff;
-}
-
-body[data-theme="linear"] .morning-choice-btn.active {
-  color: #fff;
-  box-shadow: none;
-}
-
-body[data-theme="linear"] .personal-morning-calendar,
-body[data-theme="linear"] .personal-calendar-day,
-body[data-theme="linear"] .personal-done-item,
-body[data-theme="linear"] .personal-calendar-popover,
-body[data-theme="linear"] .personal-calendar-popover-item {
-  background: #151821;
-  border-color: #252a35;
-}
-
-body[data-theme="linear"] .personal-calendar-weekday {
-  background: #10131a;
-  border-color: #252a35;
-}
-
-body[data-theme="linear"] .personal-calendar-day.other {
-  background: #10131a;
-}
-
-body[data-theme="linear"] .personal-calendar-popover {
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
-}
-
-body[data-theme="linear"] .personal-calendar-popover-item {
-  background: #191d27;
-}
-
-body[data-theme="linear"] .panel-title,
-body[data-theme="linear"] .meeting-detail-head {
-  border-bottom: 1px solid #252a35;
-  padding-bottom: 12px;
-}
-
-body[data-theme="linear"] .rule-column {
-  background: #11151d;
-  border-color: #2c3341;
-}
-
-body[data-theme="linear"] .rule-column-head {
-  background: #171c26;
-  border-bottom-color: #2c3341;
-}
-
-body[data-theme="linear"] .rule-column-head small {
-  color: #a3acba;
-}
-
-body[data-theme="linear"] .rule-pick-btn {
-  background: #171c26;
-  border-color: #303848;
-  color: #f4f5f7;
-}
-
-body[data-theme="linear"] .rule-pick-btn:hover,
-body[data-theme="linear"] .rule-pick-btn.selected {
-  background: #1d2330;
-  border-color: #5e6ad2;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
-}
-
-body[data-theme="linear"] .rule-pick-btn p {
-  color: #f4f5f7;
-}
-
-body[data-theme="linear"] .rule-column.red .rule-number {
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-}
-
-body[data-theme="linear"] .rule-column.black .rule-number {
-  background: #252b38;
-  color: #d8dee9;
-}
-
-body[data-theme="linear"] .shift-day-popover {
-  background: #171c26;
-  border-color: #303848;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42);
-}
-
-body[data-theme="linear"] .shift-popover-head {
-  border-bottom-color: #303848;
-}
-
-body[data-theme="linear"] .shift-popover-head span {
-  background: #252b38;
-  color: #a3acba;
-}
-
-body[data-theme="linear"] .shift-popover-row {
-  background: #11151d;
-  border-color: #303848;
-}
-
-body[data-theme="linear"] .shift-popover-row.night {
-  background: #171427;
-}
-
-body[data-theme="linear"] .shift-popover-row strong {
-  color: #f4f5f7;
-}
-
-body[data-theme="linear"] .shift-popover-row span {
-  color: #c2c8d3;
-}
-
-body[data-theme="linear"] .shift-popover-row small {
-  color: #8f98a8;
-}
-
-body[data-theme="dingtalk"] {
-  --bg: #f3f6fb;
-  --panel: #ffffff;
-  --panel-soft: #f7faff;
-  --ink: #1f2937;
-  --muted: #5f6b7a;
-  --subtle: #94a3b8;
-  --line: #dce4f0;
-  --blue: #1677ff;
-  --green: #00a870;
-  --red: #e34d59;
-  --orange: #ed7b2f;
-  --purple: #7353e5;
-  --shadow: 0 6px 18px rgba(22, 119, 255, 0.08);
-  --shadow-soft: none;
-}
-
-body[data-theme="dingtalk"] .app-shell {
-  grid-template-columns: 1fr;
-}
-
-body[data-theme="dingtalk"] .content {
-  max-width: 1600px;
-  padding: 18px 22px 28px;
-}
-
-body[data-theme="dingtalk"] .sidebar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  height: auto;
-  background: #fff;
-  padding: 10px 16px;
-  flex-direction: row;
-  align-items: center;
-  gap: 14px;
-  border-right: 0;
-  border-bottom: 1px solid var(--line);
-}
-
-body[data-theme="dingtalk"] .panel {
-  padding: 14px;
-  border-radius: 6px;
-  background: #fff;
-}
-
-body[data-theme="dingtalk"] button,
-body[data-theme="dingtalk"] input,
-body[data-theme="dingtalk"] select,
-body[data-theme="dingtalk"] textarea,
-body[data-theme="dingtalk"] .nav-item,
-body[data-theme="dingtalk"] .panel,
-body[data-theme="dingtalk"] table,
-body[data-theme="dingtalk"] .calendar,
-body[data-theme="dingtalk"] .member-card {
-  border-radius: 6px;
-}
-
-body[data-theme="dingtalk"] .nav-item {
-  min-height: 36px;
-}
-
-body[data-theme="dingtalk"] .brand {
-  padding: 0;
-  min-width: 170px;
-}
-
-body[data-theme="dingtalk"] nav {
-  display: flex;
-  flex-direction: row;
-  gap: 4px;
-  overflow-x: auto;
-  flex: 1;
-}
-
-body[data-theme="dingtalk"] .nav-item {
-  width: auto;
-  white-space: nowrap;
-  padding: 7px 10px;
-}
-
-body[data-theme="dingtalk"] .user-box {
-  margin-top: 0;
-  padding: 0;
-  border-top: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 420px;
-  justify-content: flex-end;
-}
-
-body[data-theme="dingtalk"] .theme-switcher {
-  width: 130px;
-}
-
-body[data-theme="dingtalk"] .theme-switcher span,
-body[data-theme="dingtalk"] .user-box div {
-  display: none;
-}
-
-body[data-theme="dingtalk"] .user-box button.ghost {
-  width: auto;
-}
-
-body[data-theme="dingtalk"] .topbar {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 14px;
-}
-
-body[data-theme="dingtalk"] .metrics {
-  grid-template-columns: repeat(4, minmax(180px, 1fr));
-}
-
-body[data-theme="dingtalk"] .panel,
-body[data-theme="dingtalk"] table,
-body[data-theme="dingtalk"] .calendar {
-  box-shadow: none;
-}
-
-body[data-theme="dingtalk"] th {
-  background: #eef4ff;
-}
-
-body[data-theme="dingtalk"] .brand-mark,
-body[data-theme="dingtalk"] .login-logo {
-  background: #1677ff;
-}
-
-body[data-theme="dingtalk"] .page.active {
-  gap: 12px;
-}
-
-body[data-theme="dingtalk"] .member-layout {
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 10px;
-}
-
-body[data-theme="dingtalk"] .member-profile {
-  padding: 12px;
-}
-
-body[data-theme="dingtalk"] .avatar {
-  width: 46px;
-  height: 46px;
-  font-size: 18px;
-}
-
-body[data-theme="dingtalk"] .member-profile h3 {
-  font-size: 16px;
-}
-
-body[data-theme="dingtalk"] .member-persona div {
-  grid-template-columns: 64px minmax(0, 1fr);
-}
-
-body[data-theme="dingtalk"] .meeting-workbench {
-  grid-template-columns: 360px minmax(0, 1fr);
 }
 
 body[data-theme="miro"] #memberList.member-layout .member-card.profile-only {
@@ -8577,94 +7679,6 @@ body[data-theme="miro"] #memberList .tag {
 }
 
 @media (max-width: 1180px) {
-  .app-shell,
-  body[data-theme] .app-shell {
-    grid-template-columns: 1fr;
-  }
-
-  .sidebar,
-  body[data-theme] .sidebar {
-    position: sticky;
-    top: 0;
-    z-index: 40;
-    height: auto;
-    margin: 0;
-    border-radius: 0;
-    display: grid;
-    grid-template-columns: minmax(180px, auto) minmax(210px, 280px) minmax(180px, auto);
-    grid-template-areas:
-      "brand org user"
-      "nav nav nav";
-    align-items: center;
-    gap: 12px;
-    padding: 12px 14px;
-    overflow: visible;
-  }
-
-  nav,
-  body[data-theme] nav {
-    grid-area: nav;
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-    min-width: 0;
-  }
-
-  .brand,
-  body[data-theme] .brand {
-    grid-area: brand;
-    padding: 0;
-    min-width: 0;
-  }
-
-  .brand > div:last-child {
-    min-width: 0;
-  }
-
-  .brand strong,
-  .brand span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .user-box,
-  body[data-theme] .user-box {
-    grid-area: user;
-    margin-top: 0;
-    padding: 0;
-    border-top: 0;
-    min-width: 0;
-    align-self: stretch;
-    align-content: center;
-  }
-
-  body[data-theme="dingtalk"] .sidebar {
-    position: sticky;
-    display: grid;
-    grid-template-columns: minmax(180px, auto) minmax(210px, 280px) minmax(180px, auto);
-    grid-template-areas:
-      "brand org user"
-      "nav nav nav";
-    height: auto;
-  }
-
-  body[data-theme="dingtalk"] nav {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
-  }
-
-  body[data-theme="dingtalk"] .user-box {
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .org-switcher,
-  body[data-theme] .org-switcher {
-    grid-area: org;
-    width: 100%;
-    margin: 0;
-  }
-
   .content,
   body[data-theme] .content {
     width: 100%;
@@ -8805,315 +7819,6 @@ body[data-theme="miro"] #memberList .tag {
   }
 }
 
-@media (max-width: 720px) {
-  .meeting-agenda-picker-card {
-    height: calc(100dvh - 24px);
-  }
-
-  .meeting-agenda-picker-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .meeting-agenda-search {
-    width: 100%;
-  }
-
-  .meeting-agenda-selected-count {
-    align-self: flex-start;
-  }
-
-  .permission-list,
-  .participation-grid,
-  .permission-modal-identity,
-  .user-account-edit-form {
-    grid-template-columns: 1fr;
-  }
-
-  .user-account-edit-form .modal-actions {
-    grid-column: auto;
-  }
-
-  .permission-modal-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .user-type-summary-row,
-  .user-type-summary-head,
-  .user-type-summary-actions,
-  .permission-section-title,
-  .user-bulk-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .user-bulk-toolbar strong {
-    margin-right: 0;
-  }
-
-  .user-bulk-toolbar select,
-  .user-bulk-toolbar button {
-    width: 100%;
-  }
-
-  .permission-preview-banner,
-  .permission-preview-banner > div,
-  .permission-card-actions,
-  .permission-impact-summary {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .permission-card-actions button {
-    width: 100%;
-  }
-
-  .session-row {
-    grid-template-columns: 30px minmax(0, 1fr);
-  }
-
-  .session-row > button {
-    grid-column: 1 / -1;
-  }
-  .content,
-  body[data-theme] .content {
-    padding: 14px;
-  }
-
-  nav,
-  body[data-theme] nav,
-  .toolbar,
-  body[data-theme] .toolbar,
-  .period-controls,
-  body[data-theme] .period-controls,
-  .form-grid.compact,
-  .chat-form,
-  .attendance-row,
-  .modal-actions {
-    grid-template-columns: 1fr;
-  }
-
-  .modal {
-    padding: 12px;
-  }
-
-  .sidebar,
-  body[data-theme] .sidebar,
-  body[data-theme="dingtalk"] .sidebar {
-    display: grid;
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      "brand"
-      "org"
-      "nav"
-      "user";
-    align-items: flex-start;
-    gap: 10px;
-    padding: 12px;
-  }
-
-  .org-switcher,
-  body[data-theme] .org-switcher {
-    width: 100%;
-    margin: 0;
-  }
-
-  .org-tree-panel {
-    width: 100%;
-    max-height: min(420px, calc(100vh - 130px));
-  }
-
-  nav,
-  body[data-theme] nav,
-  body[data-theme="dingtalk"] nav {
-    width: 100%;
-    display: flex;
-    flex-direction: row;
-    overflow-x: auto;
-    gap: 6px;
-    padding-bottom: 2px;
-    scrollbar-width: thin;
-    overscroll-behavior-x: contain;
-  }
-
-  .nav-item,
-  body[data-theme] .nav-item {
-    width: auto;
-    min-width: 96px;
-    flex: 0 0 auto;
-    justify-content: center;
-    white-space: nowrap;
-    padding-inline: 12px;
-  }
-
-  .nav-item span,
-  body[data-theme] .nav-item span {
-    width: auto;
-  }
-
-  .user-box,
-  body[data-theme] .user-box,
-  body[data-theme="dingtalk"] .user-box {
-    width: 100%;
-    justify-content: stretch;
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .topbar,
-  .panel-title,
-  .meeting-detail-head,
-  .meeting-meta,
-  body[data-theme] .topbar,
-  body[data-theme] .panel-title,
-  body[data-theme] .meeting-detail-head,
-  body[data-theme] .meeting-meta {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .topbar h1,
-  .login-panel h1,
-  body[data-theme] .topbar h1,
-  body[data-theme] .login-panel h1 {
-    font-size: 28px;
-  }
-
-  .toolbar,
-  .period-controls,
-  .month-switch,
-  .calendar-head,
-  .meeting-meta-actions,
-  body[data-theme] .toolbar,
-  body[data-theme] .period-controls,
-  body[data-theme] .month-switch,
-  body[data-theme] .calendar-head,
-  body[data-theme] .meeting-meta-actions {
-    width: 100%;
-    min-width: 0;
-    justify-content: stretch;
-  }
-
-  .toolbar,
-  .period-controls {
-    display: grid;
-  }
-
-  .calendar {
-    min-width: 760px;
-  }
-
-  .personal-morning-calendar {
-    min-width: 760px;
-  }
-
-  .calendar-panel,
-  .meeting-calendar-panel,
-  .personal-calendar-section,
-  .table {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    overscroll-behavior-x: contain;
-  }
-
-  .chat-title {
-    align-items: flex-start;
-    gap: 8px;
-    display: grid;
-  }
-
-  .team-chat-list {
-    height: 300px;
-  }
-
-  .attendance-status-group {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .attendance-donation {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .morning-inline-fields,
-  .morning-item-actions,
-  .personal-edit-grid,
-  .personal-card-actions,
-  .morning-item-head,
-  .morning-list-tools,
-  .morning-history-entry,
-  .meeting-minute-fields {
-    display: grid;
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-
-  .morning-list-head {
-    display: none;
-  }
-
-  .date-chip {
-    min-width: 0;
-  }
-
-  .donation-received {
-    justify-content: center;
-  }
-
-  .link-list-table,
-  .link-list-table.has-manage {
-    min-width: 760px;
-  }
-
-  .link-quality-form {
-    min-width: 640px;
-  }
-
-  .modal-card {
-    max-height: calc(100vh - 24px);
-  }
-
-  .chat-reaction-picker {
-    width: calc(100vw - 24px);
-    max-height: calc(100vh - 24px);
-  }
-
-  .link-edit-modal-form {
-    grid-template-columns: 1fr;
-  }
-
-  .link-edit-modal-form .modal-actions {
-    grid-column: auto;
-  }
-
-  .recycle-item,
-  .recycle-item-main,
-  .recycle-item-actions,
-  .reminder-toolbar {
-    align-items: stretch;
-  }
-
-  .recycle-item,
-  .reminder-toolbar {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-
-  .recycle-item-actions {
-    flex-wrap: wrap;
-  }
-
-  .archive-search-form {
-    grid-template-columns: 1fr;
-  }
-
-  .backup-actions {
-    align-items: stretch;
-  }
-
-}
-
 body[data-theme] .meeting-agenda-item {
   border-left: 4px solid var(--agenda-color, #64748b);
 }
@@ -9144,19 +7849,6 @@ body[data-theme] .meeting-flow-step.is-current {
   border-color: #b8ccff;
   background: #fff;
   color: #2856c8;
-}
-
-@media (max-width: 720px) {
-  .meeting-readiness { grid-template-columns: 1fr 1fr; }
-  .meeting-flow { grid-template-columns: 1fr; }
-  .meeting-flow-step small { display: block; }
-  .agenda-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .agenda-actions button { width: 100%; }
-  .annual-score-tools,
-  .score-visibility-settings { display: grid; grid-template-columns: 1fr; width: 100%; }
-  .score-visibility-settings button,
-  .year-chip { width: 100%; }
-  .member-score-summary { grid-template-columns: 1fr; }
 }
 
 /* Team forum */
@@ -9820,38 +8512,6 @@ body[data-theme] .forum-hot-list small { color: #4b5565; }
   .forum-search-tools { justify-content: stretch; }
 }
 
-@media (max-width: 820px) {
-  .forum-content-grid { grid-template-columns: 1fr; }
-  .forum-main-column { border-right: 0; }
-  .forum-side-column { display: none; }
-  .forum-table-head { display: none; }
-  .forum-topic-row { grid-template-columns: minmax(0, 1fr) 56px; }
-  .forum-topic-stat:nth-of-type(2),
-  .forum-topic-update { display: none; }
-}
-
-@media (max-width: 620px) {
-  .forum-head { display: grid; padding: 18px 14px 12px; }
-  .forum-head-actions { width: 100%; }
-  .forum-head-actions button { flex: 1; }
-  .forum-toolbar { margin: 0 10px; }
-  .forum-search-tools { display: grid; grid-template-columns: minmax(0, 1fr) 108px; }
-  .forum-search-tools select { width: 100%; }
-  .forum-topic-row { padding: 13px 12px; }
-  .forum-topic-title-line { align-items: flex-start; flex-wrap: wrap; }
-  .forum-topic-title-line h3 { flex-basis: 100%; white-space: normal; }
-  .forum-topic-main > p { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .forum-pagination { align-items: flex-start; gap: 8px; }
-  .forum-pagination > div { flex-wrap: wrap; justify-content: flex-end; }
-  .forum-detail-modal-card { max-height: calc(100vh - 12px); }
-  .forum-detail-modal-head { padding: 15px; }
-  .forum-detail-body { max-height: calc(100vh - 92px); padding: 15px; }
-  .forum-replies.nested { padding-left: 9px; }
-  .forum-reply { grid-template-columns: 28px minmax(0, 1fr); }
-  .forum-reply-avatar { width: 28px; height: 28px; }
-  .forum-root-reply-form { grid-template-columns: 1fr; }
-}
-
 .org-switcher {
   position: relative;
   margin: 10px 12px 6px;
@@ -10072,31 +8732,11 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 .org-unit-modal-card { width: min(680px, calc(100vw - 24px)); }
 .org-pill { border-color: color-mix(in srgb, var(--blue) 35%, var(--line)); }
 
-@media (max-width: 900px) {
-  .org-unit-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .org-unit-meta { grid-column: 1 / -1; grid-row: 2; padding-left: 17px; }
-}
-
-@media (max-width: 620px) {
-  .org-unit-row { grid-template-columns: 1fr; padding-left: 10px; }
-  .org-unit-meta { grid-column: auto; grid-row: auto; padding-left: 17px; flex-wrap: wrap; }
-  .org-unit-actions { padding-left: 17px; }
-  .org-unit-form { grid-template-columns: 1fr; }
-  .org-unit-form .org-groups-field, .org-unit-form .modal-actions { grid-column: auto; }
-}
-
 @media (max-width: 1180px) {
   .org-switcher,
   body[data-theme] .org-switcher {
     width: 100%;
     margin: 0;
-  }
-}
-
-@media (max-width: 720px) {
-  .org-tree-panel {
-    width: 100%;
-    max-height: min(420px, calc(100vh - 130px));
   }
 }
 
@@ -10785,29 +9425,6 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   flex: 1 1 320px;
 }
 
-@media (max-width: 900px) {
-  .process-approval-compare {
-    grid-template-columns: 1fr;
-  }
-
-  .process-approval-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-}
-
-@media (max-width: 720px) {
-  .process-approval-actions {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .process-approval-actions input {
-    width: 100%;
-    flex-basis: auto;
-  }
-}
-
 .process-template-form,
 .process-start-form {
   display: grid;
@@ -11278,7 +9895,7 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   padding: 10px 13px 12px 53px;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1180px) {
   .process-template-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -11297,120 +9914,7 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   }
 }
 
-@media (max-width: 680px) {
-  .process-template-list,
-  .process-template-basic,
-  .process-template-item-fields {
-    grid-template-columns: 1fr;
-  }
-
-  .process-stats {
-    grid-template-columns: repeat(2, minmax(100px, 1fr));
-  }
-
-  .process-instance-title {
-    align-items: flex-start;
-  }
-
-  .process-view-controls {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .process-instance-card > summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .process-progress-summary {
-    grid-template-columns: auto auto;
-    justify-content: start;
-    gap: 7px;
-    text-align: left;
-  }
-
-  .process-instance-meta,
-  .process-checklist,
-  .process-instance-graph {
-    padding-left: 13px;
-  }
-
-  .process-template-graph-head {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .process-graph-metrics {
-    justify-content: flex-start;
-  }
-
-  .process-template-footer {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-
-  .process-template-footer > div {
-    width: 100%;
-  }
-
-  .process-template-footer > div button {
-    flex: 1 1 0;
-  }
-
-  .process-template-item-editor {
-    grid-template-columns: 26px minmax(0, 1fr);
-  }
-
-  .process-mindmap-editor-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .process-mindmap-actions {
-    width: 100%;
-  }
-
-  .process-mindmap-actions button {
-    flex: 1 1 0;
-  }
-
-  .process-mindmap-scroll {
-    min-height: 220px;
-  }
-
-  .process-mindmap-tree {
-    justify-content: flex-start;
-  }
-
-  .process-mindmap-node {
-    width: 158px;
-  }
-
-  .process-parent-field {
-    grid-column: 2;
-  }
-
-  .process-required-toggle {
-    grid-column: 2;
-  }
-
-  .process-flow-scroll {
-    max-height: 360px;
-  }
-
-  .process-flow-tree {
-    justify-content: flex-start;
-  }
-
-  .process-flow-node {
-    width: 168px;
-  }
-}
-
 /* Responsive compatibility hardening */
-.sidebar-account-toggle {
-  display: none;
-}
-
 .personal-calendar-line.popover-edge-left .personal-line-popover {
   left: 0;
   transform: translate(0, 6px);
@@ -11440,15 +9944,14 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   contain: layout;
 }
 
-@media (min-width: 901px) and (max-width: 1180px) {
+@media (max-width: 1180px) {
   .app-shell,
   body[data-theme] .app-shell {
     grid-template-columns: 228px minmax(0, 1fr);
   }
 
   .sidebar,
-  body[data-theme] .sidebar,
-  body[data-theme="dingtalk"] .sidebar {
+  body[data-theme] .sidebar {
     position: sticky;
     top: 0;
     display: flex;
@@ -11464,8 +9967,7 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   }
 
   nav,
-  body[data-theme] nav,
-  body[data-theme="dingtalk"] nav {
+  body[data-theme] nav {
     display: flex;
     grid-area: auto;
     min-width: 0;
@@ -11487,8 +9989,7 @@ body[data-theme] .org-tree-node.active .org-tree-select {
   }
 
   .user-box,
-  body[data-theme] .user-box,
-  body[data-theme="dingtalk"] .user-box {
+  body[data-theme] .user-box {
     grid-area: auto;
     width: auto;
     margin-top: auto;
@@ -11514,176 +10015,6 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 
   .user-filter-result {
     justify-self: start;
-  }
-}
-
-@media (max-width: 900px) {
-  .sidebar,
-  body[data-theme] .sidebar,
-  body[data-theme="dingtalk"] .sidebar {
-    grid-template-columns: minmax(145px, 0.9fr) minmax(0, 1.1fr);
-    grid-template-areas:
-      "brand org"
-      "nav nav"
-      "user user";
-    gap: 8px 12px;
-    padding: 10px 12px;
-  }
-
-  nav,
-  body[data-theme] nav,
-  body[data-theme="dingtalk"] nav {
-    display: flex;
-    width: 100%;
-    padding-bottom: 2px;
-    flex-direction: row;
-    gap: 6px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-    overscroll-behavior-x: contain;
-  }
-
-  .nav-item,
-  body[data-theme] .nav-item {
-    width: auto;
-    min-width: 100px;
-    flex: 0 0 auto;
-    justify-content: center;
-    white-space: nowrap;
-  }
-
-  .nav-item span,
-  body[data-theme] .nav-item span {
-    width: auto;
-  }
-
-  .user-box,
-  body[data-theme] .user-box,
-  body[data-theme="dingtalk"] .user-box {
-    display: grid;
-    width: 100%;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-    margin: 0;
-    padding: 7px 0 0;
-    align-items: center;
-    border-top: 1px solid var(--line);
-  }
-
-  #currentUser {
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .sidebar-account-toggle {
-    display: inline-flex;
-    min-height: 34px;
-    padding: 5px 12px;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .user-box:not(.account-open) > .theme-switcher,
-  .user-box:not(.account-open) > #viewModeBtn,
-  .user-box:not(.account-open) > #passwordBtn,
-  .user-box:not(.account-open) > #loginEntryBtn,
-  .user-box:not(.account-open) > #logoutBtn {
-    display: none !important;
-  }
-
-  .user-box.account-open {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .user-box.account-open .theme-switcher {
-    grid-column: 1 / -1;
-  }
-
-  .user-box.account-open > button:not(.sidebar-account-toggle) {
-    width: 100%;
-  }
-
-  .user-box.account-open > #logoutBtn,
-  .user-box.account-open > #loginEntryBtn {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 720px) {
-  .content,
-  body[data-theme] .content {
-    padding: 12px;
-    padding-bottom: max(18px, env(safe-area-inset-bottom));
-  }
-
-  .sidebar,
-  body[data-theme] .sidebar,
-  body[data-theme="dingtalk"] .sidebar {
-    padding-top: max(10px, env(safe-area-inset-top));
-  }
-
-  .brand {
-    gap: 8px;
-  }
-
-  .brand strong {
-    font-size: 15px;
-  }
-
-  .brand span {
-    font-size: 11px;
-  }
-
-  .org-tree-trigger,
-  body[data-theme] .org-tree-trigger {
-    min-height: 48px;
-  }
-
-  .topbar > .toolbar,
-  body[data-theme] .topbar > .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .topbar > .toolbar > button,
-  body[data-theme] .topbar > .toolbar > button {
-    flex: 1 1 120px;
-  }
-
-  .topbar > .toolbar > .period-controls,
-  body[data-theme] .topbar > .toolbar > .period-controls {
-    flex: 1 1 100%;
-  }
-
-  input,
-  select,
-  textarea {
-    font-size: 16px;
-  }
-
-  .modal {
-    padding: 12px;
-    padding-bottom: max(12px, env(safe-area-inset-bottom));
-  }
-
-  .modal-card {
-    max-height: calc(100dvh - 24px);
-  }
-
-  .meeting-agenda-picker-card {
-    height: calc(100dvh - 24px);
-  }
-
-  .toolbar button,
-  .modal-actions button,
-  .meeting-meta-actions button,
-  .month-switch button {
-    min-height: 42px;
   }
 }
 

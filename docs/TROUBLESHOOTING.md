@@ -17,7 +17,7 @@ Get-NetTCPConnection -LocalPort 8000 -State Listen
 
 不要直接结束不属于 Team Loop 的进程。开发时可临时改用其他端口。
 
-## 局域网电脑或手机无法访问
+## 局域网电脑无法访问
 
 - 确认服务器本机可以访问；
 - 使用服务器局域网 IPv4，不要使用 `127.0.0.1`；

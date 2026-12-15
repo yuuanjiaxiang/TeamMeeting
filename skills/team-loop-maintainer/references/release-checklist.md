@@ -21,7 +21,7 @@
 - Run `scripts/safety_feature_test.py` when sessions, permissions, participation scopes, optimistic writes, or shifts changed.
 - Verify bulk account-type changes and confirm excluded users disappear only from current business lists while history remains.
 - Verify organization `all/subtree/unit` scopes, bulk organization assignment, nested `/org/...` routes, scoped business writes, and blocked deletion of organizations with children or active users.
-- Verify the sidebar organization tree expands and collapses by branch, defaults to the selected path, closes after selection/outside click, and does not overflow at desktop, medium, or mobile widths.
+- Verify the sidebar organization tree expands and collapses by branch, defaults to the selected path, closes after selection/outside click, and does not overflow at wide and narrow desktop widths.
 - Verify upper meetings and announcements appear read-only in descendants and ordinary discussions do not inherit. Confirm morning, shift, attendance, red/black and Thank You lists contain only direct members of the selected organization, including for administrators with subtree access.
 - If SSO organization mapping changed, verify deepest-group matching creates a suggestion only, existing-user organizations never change during login, new users stay at root, administrators can adopt suggestions individually and in bulk, and redirect uses the current formal organization route.
 - If authentication changed, run `python scripts\sso_smoke_test.py`; confirm existing employee IDs link without duplicates, new identities are read-only pending accounts, administrator classification clears the pending state, local fallback remains available, auto login cannot loop, the original organization route and module survive SSO, external return targets are rejected, and no SSO secret or endpoint appears in `/api/me`.
@@ -38,15 +38,15 @@
 - Verify attendance opens in a modal and meeting email generation works both with and without Thank You content.
 - Verify the local full Emoji picker loads, searches, sends an arbitrary Emoji, and can remove the reaction without external network access.
 - Run `python scripts\forum_smoke_test.py`; verify author edits, nested replies, arbitrary Emoji, announcement/pin privilege rejection, soft deletion, recycle restore, and preserved replies.
-- Run `python scripts\team_moments_smoke_test.py`; verify guest denial by default, six-image upload, versioned no-store protected image reads, editing, soft deletion, and recycle restore. In the UI confirm the fourth tile opens all thumbnails and arrow-key/mobile navigation works.
+- Run `python scripts\team_moments_smoke_test.py`; verify guest denial by default, six-image upload, versioned no-store protected image reads, editing, soft deletion, and recycle restore. In the UI confirm the fourth tile opens all thumbnails and arrow-key navigation works.
 - Run `python scripts\concurrency_smoke_test.py`; verify 100 mixed requests finish without lock errors, WAL is active, all writes persist, and `quick_check` is `ok`.
 - Toggle black-score summary and detail visibility independently; verify non-admin APIs and UI hide the configured data while administrators still see and can restore it.
 - Verify the score page defaults to the current month, detail rows are newest-first and scroll, and a member click opens only that member's full history.
 - Verify shared date filters default to the first day of the current month through today.
 - Submit a multi-day shift batch and confirm the calendar refreshes while the selected end date remains unchanged; selecting a different day should reset the range.
-- Test `1440x1000`, `1024x768`, `768x800`, and `390x844` viewports across every visible module.
+- Test `2560x1440`, `1920x1080`, `1536x864`, `1280x720`, and `1024x768` viewports across every visible module.
 - Confirm the document itself has no horizontal overflow; calendars, tables, flow trees, and mind maps may scroll only inside their own containers.
-- Confirm mobile account controls expand correctly, the active navigation item scrolls into view, dialogs fit `100dvh`, and edge popovers remain inside the viewport.
+- Confirm account actions remain visible below the scrolling sidebar without a theme picker, dialogs fit `100dvh`, and edge popovers remain inside the viewport.
 - Verify gray writes do not appear in production.
 - When using 100-person preview data, run `scripts/seed_scale_mock.py` only after Gray deployment; confirm exactly 100 active users, a clean foreign-key check and `quick_check=ok`, then verify dense member, morning, meeting, shift, score, Thank You, forum, process, link and moment views. Never promote that gray database.
 - Re-run Gray once when deployment scripts or migrations changed; repeated deployment must work on Windows.

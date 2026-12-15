@@ -112,7 +112,7 @@ TeamMeeting/
 - 长文本使用 `overflow-wrap: anywhere`；
 - 表格或日历在窄屏提供滚动，不允许内容遮挡。
 
-响应式修改还必须覆盖 `1440`、`1024`、`768` 和 `390` 像素宽度。页面本身不得出现横向滚动，宽表格、日历、脑图和流程树只能在自己的容器内滚动。`900px` 以下应保持当前导航可见并折叠次要账户操作；移动端弹窗使用 `100dvh`、适配安全区，表单控件字号不得低于 `16px`，避免 iOS 聚焦时自动放大。浮层需要分别验证视口左右边缘。
+主界面固定使用 `body[data-theme="miro"]`，不再读取本地主题偏好。正文 14px、页面标题 26px、面板标题 18px；控件继承正文字号，小标签与辅助文字单独设定。侧栏导航纵向滚动，账户操作常驻。
 
 ## 5. 后端开发约定
 
@@ -253,7 +253,7 @@ python scripts\concurrency_smoke_test.py
 - 访客动态只读范围；
 - 删除仍有用户的类型时必须被服务端阻止；
 - 页面刷新与页面切换后的数据一致性；
-- 桌面宽屏、窄屏和手机宽度；
+- 2K、1080P 和桌面窄窗口；
 - 写操作成功、失败、重复点击及空数据状态；
 - 灰度迁移、健康检查和冒烟测试；
 - 100 个并发混合请求无数据库锁错误，WAL 模式和数据库完整性检查正常。
@@ -323,15 +323,15 @@ Mock 账号仅用于灰度体验，禁止把灰度数据库、`mock_backups/` �
 
 2026-10-06：会议日期多选在 `static/meeting-calendar-planner.js`，批量服务在 `team_loop/handlers/meeting_batch.py`，通过单事务保证全成或全败。`POST /api/meetings/batch-agenda` 接收 `dates:[{date,meeting_id?}]`、`items:[{option_id,owner_id?}]`，沿用 meetings.create 权限，只操作当前团队的会议和预设，责任人遵循协调范围。已有议题不覆盖，新建草稿按日期/标题/创建人复用。运行 `python scripts/meeting_batch_smoke_test.py` 回归。
 
-桌面适配集中在最后加载的 `static/responsive-desktop.css`，使用 CSS 视口断点，不检测物理屏幕或修改 zoom/font-size。测试 2560×1440、1920×1080、1536×864、1280×720 以及手机回归；日历、流程图和表格只允许容器内滚动。`static/score-period.js` 独立处理红黑榜年月边界，运行 `node scripts/performance_ui_test.mjs` 验证闰年、无效月份、进展倒序和颜色合法性。
+桌面适配集中在最后加载的 `static/responsive-desktop.css`，使用 CSS 视口断点，不检测物理屏幕或修改 zoom/font-size。测试 2560×1440、1920×1080、1536×864、1280×720 以及 1024×768；日历、流程图和表格只允许容器内滚动。`static/score-period.js` 独立处理红黑榜年月边界，运行 `node scripts/performance_ui_test.mjs` 验证闰年、无效月份、进展倒序和颜色合法性。
 
 
 ## 全页面响应式布局
 
-桌面适配统一放在 `static/responsive-desktop.css`，在各模块样式之后加载。以 1920×1080、100% 浏览器缩放为基准，使用 CSS 视口宽度、`clamp()` 与 `minmax()` 调整内容区、侧栏、卡片和间距。不要设置全局 `zoom` 或通过 `transform: scale()` 缩放页面。浏览器缩放改变 CSS 视口后，应触发布局重排，并保留文字可读性。
+桌面适配统一放在 `static/responsive-desktop.css`，在各模块样式之后加载。以 2560×1440 和 1920×1080、100% 浏览器缩放为基准，使用 CSS 视口宽度、`clamp()` 与 `minmax()` 调整内容区、侧栏、卡片和间距。不要设置全局 `zoom` 或通过 `transform: scale()` 缩放页面。浏览器缩放改变 CSS 视口后，应触发布局重排，并保留文字可读性。
 
-901–1180px 保留紧凑侧栏，统计卡片采用两列，复杂分栏改为单列；900px 及以下使用顶部导航，会议列表与详情上下排列；480px 及以下统计和筛选使用单列。钉钉仅在 1181px 以上保留横向导航。表格、日历和流程图允许在各自容器内滚动，弹窗高度不得超过可见视口。
+桌面最小布局宽度 1000px，为 1024px 窗口的滚动条留出空间。至 1180px 保留紧凑侧栏，统计卡片采用两列，复杂分栏改为单列。更窄的窗口沿用最小宽度，允许横向滚动，不提供移动端导航、账户折叠或独立触屏表单。保留弹窗高度限制与浮层边界检测。
 
 Linux 运行入口为 `deploy.sh` 和 `scripts/linux_service.py`，默认独立会话后台运行，所有运行状态、日志、源码发布快照与数据库备份放在数据目录。Linux 默认方案见 [LINUX_DEPLOYMENT.md](LINUX_DEPLOYMENT.md)；Windows 脚本保留兼容。验证运行 `python3 scripts/linux_service_smoke_test.py`，仅使用隔离临时目录。
 
-Thank You 内容分析独立在 `team_loop/thanks_insights.py` 与 `static/thanks-insights.js`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。周任务由 `run_thanks_analysis.sh` / systemd timer 调用 `scripts/thanks_analysis.py`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，手机浮层不能超出视口。
+Thank You 内容分析独立在 `team_loop/thanks_insights.py` 与 `static/thanks-insights.js`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。周任务由 `run_thanks_analysis.sh` / systemd timer 调用 `scripts/thanks_analysis.py`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，详情浮层不能超出视口。

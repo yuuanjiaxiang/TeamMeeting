@@ -32,12 +32,3 @@ body[data-theme] #links .link-quality-form { display: grid; grid-template-column
 @media (max-width: 1000px) {
   body[data-theme] #links .link-toolbar { grid-template-columns: 1fr 1fr; width: 100%; }
 }
-@media (max-width: 650px) {
-  #links .link-list-table, #links .link-list-table tbody { display: block; }
-  #links .link-list-table thead { display: none; }
-  #links .link-list-table tr { display: grid; grid-template-columns: minmax(0, 1fr) 90px; padding: 12px 0; border-bottom: 1px solid var(--line); }
-  #links .link-list-table td { display: block; border: 0; padding: 4px 8px; min-width: 0; }
-  #links .link-list-table td:nth-child(-n+3) { grid-column: 1; }
-  #links .link-list-table td:nth-child(4) { grid-column: 2; grid-row: 1; text-align: right; font-size: 12px; color: var(--muted); }
-  #links .link-list-table td:nth-child(5) { grid-column: 2; grid-row: 2 / span 2; text-align: right; }
-}

@@ -12,8 +12,6 @@ import { createPageRegistry } from "./page-registry.js";
 import { scoreMonthPeriod, initializeScorePeriod } from "./score-period.js";
 import { createMeetingCalendarPlanner, agendaColor } from "./meeting-calendar-planner.js";
 
-const uiThemeVersion = "miro-v1";
-
 const state = {
   user: null,
   permissions: {},
@@ -104,9 +102,6 @@ const state = {
   thankMonth: new Date().getMonth() + 1,
   viewMode: safeStorageGet("teamLoopViewMode", "admin"),
   showLogin: false,
-  uiTheme: safeStorageGet("teamLoopThemeVersion", "") === uiThemeVersion
-    ? safeStorageGet("teamLoopUiTheme", "miro")
-    : "miro",
 };
 
 const morningFollowup = createMorningFollowup({
@@ -133,7 +128,6 @@ const pages = [
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
 const dateFilterPages = new Set(["dashboard"]);
-const uiThemes = new Set(["miro", "feishu", "yuque", "linear", "dingtalk"]);
 const teamReactionOptions = ["+1", "👍", "👏", "😊", "🎉", "收到", "辛苦了", "已跟进"];
 const momentCategoryMeta = {
   milestone: { label: "里程碑", tone: "milestone" },
@@ -194,7 +188,7 @@ function safeStorageSet(key, value) {
   try {
     localStorage.setItem(key, value);
   } catch {
-    // Theme preference is cosmetic; ignore storage failures.
+    // Preferences are optional when storage is unavailable.
   }
 }
 
@@ -365,22 +359,6 @@ async function selectOrganizationPath(path) {
   state.morningVersionToken = "";
   state.morningUpdatePending = false;
   await refreshAll();
-}
-
-function applyUiTheme() {
-  const theme = uiThemes.has(state.uiTheme) ? state.uiTheme : "miro";
-  state.uiTheme = theme;
-  document.body.dataset.theme = theme;
-  safeStorageSet("teamLoopThemeVersion", uiThemeVersion);
-  safeStorageSet("teamLoopUiTheme", theme);
-  const select = $("#themeSelect");
-  if (select) select.value = theme;
-}
-
-function setUiTheme(theme) {
-  state.uiTheme = uiThemes.has(theme) ? theme : "miro";
-  safeStorageSet("teamLoopUiTheme", state.uiTheme);
-  applyUiTheme();
 }
 
 function isAdminAccount() {
@@ -859,22 +837,6 @@ function renderNav() {
     .filter(([id]) => canAccessPage(id))
     .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id ? "active" : ""}" data-page="${id}"><span>${icon}</span>${title}</button>`)
     .join("");
-  requestAnimationFrame(() => {
-    const nav = $("#nav");
-    const active = nav?.querySelector(".nav-item.active");
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const left = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
-    nav.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
-  });
-}
-
-function setSidebarAccountExpanded(expanded) {
-  const userBox = $(".user-box");
-  const button = $("#sidebarAccountToggle");
-  if (!userBox || !button) return;
-  userBox.classList.toggle("account-open", expanded);
-  button.setAttribute("aria-expanded", expanded ? "true" : "false");
-  button.textContent = expanded ? "收起" : "账户";
 }
 
 function switchPage(id, updateRoute = true) {
@@ -894,9 +856,6 @@ function switchPage(id, updateRoute = true) {
   $("#pageDesc").textContent = meta?.[3] || "";
   renderPageToolbar(id);
   renderNav();
-  if (window.matchMedia("(max-width: 900px)").matches) {
-    setSidebarAccountExpanded(false);
-  }
 }
 
 async function loadReferenceData(page = state.currentPage) {
@@ -6364,11 +6323,6 @@ function bindEvents() {
       refreshPageData(state.currentPage).catch((error) => toast(error.message));
     }
   });
-  $("#sidebarAccountToggle")?.addEventListener("click", (event) => {
-    const expanded = event.currentTarget.getAttribute("aria-expanded") !== "true";
-    setSidebarAccountExpanded(expanded);
-  });
-
   $("#refreshBtn").addEventListener("click", () => refreshAll().catch((error) => toast(error.message)));
   $("#momentCreateButton")?.addEventListener("click", () => openMomentModal());
   $("#momentYearFilter")?.addEventListener("change", (event) => {
@@ -6450,11 +6404,6 @@ function bindEvents() {
   });
   $("#reminderReadAllBtn")?.addEventListener("click", () => {
     markRemindersRead([], true).catch((error) => toast(error.message));
-  });
-  $("#themeSelect").addEventListener("change", (event) => {
-    setUiTheme(event.target.value);
-    const label = event.target.selectedOptions?.[0]?.textContent || "新主题";
-    toast(`已切换到 ${label}`);
   });
   $("#viewModeBtn").addEventListener("click", async () => {
     if (state.permissionPreview) {
@@ -8131,7 +8080,6 @@ function bindEvents() {
 }
 
 async function boot() {
-  applyUiTheme();
   setDefaultDates();
   bindEvents();
   try {

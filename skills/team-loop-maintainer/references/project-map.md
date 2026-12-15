@@ -16,7 +16,7 @@
 | Organization tree and route scope | `org_units`, `organization_context()` | SSO group mapping, people-centered module queries, sidebar organization switcher |
 | Page markup and dialogs | `static/index.html` | render functions in `static/app.js` |
 | State, rendering, interactions | `static/app.js` | related backend endpoint |
-| Visual design and responsiveness | `static/style.css` | theme overrides near the bottom |
+| Visual design and responsiveness | `static/style.css` | `static/responsive-desktop.css` for desktop layout and spacing |
 | Development reload | `scripts/dev_server.py` | `start_hot_server.bat` |
 | Gray/production release | `deploy.ps1` | batch wrappers, smoke and snapshot scripts |
 | Enterprise OAuth2/OIDC SSO | `team_loop/handlers/accounts.py`, `team_loop/sso_http.py`, system settings | Connection pooling, Discovery/manual endpoints, PKCE, employee-ID mapping, auto login fallback, provisioning and sessions |
@@ -57,5 +57,5 @@
 - User types and morning items use optimistic versions; stale writes must return 409 instead of overwriting newer data.
 - Shift batches are atomic and must reject duplicates or daily-hour conflicts before inserting any row.
 - SQLite files cannot be replaced while another Windows process holds them open.
-- Theme-specific CSS appears after base CSS and can override new styles.
+- The fixed whiteboard styles follow the base CSS. Check later component rules and desktop sizing overrides.
 - Development hot reload on port 8000 may point at the main database; use Gray for destructive tests.
