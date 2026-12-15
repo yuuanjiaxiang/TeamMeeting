@@ -12,6 +12,7 @@
 | Operational domains | `team_loop/handlers/operations.py` | scores, meetings, links, shifts and thanks |
 | System operations | `team_loop/handlers/system.py` | recycle, archive, backups, settings and audit |
 | Permissions | `team_loop/config.py`, `team_loop/permissions.py` | `static/app.js` access helpers and navigation |
+| Four maps | `team_loop/handlers/team_maps.py`, `team_loop/atlas_access.py`, `team_loop/atlas_records.py`, `team_loop/atlas_views.py` | `static/team-maps.js`, `static/atlas-*.js`, `static/team-maps.css`, `docs/TEAM_MAPS.md` |
 | Team moments | `team_moments`, `team_moment_images`, protected image endpoint | `#moments`, card/timeline renderer and edit modal |
 | Organization tree and route scope | `org_units`, `organization_context()` | SSO group mapping, people-centered module queries, sidebar organization switcher |
 | Page markup and dialogs | `static/index.html` | render functions in `static/app.js` |

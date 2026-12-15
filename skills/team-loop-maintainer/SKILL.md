@@ -50,6 +50,7 @@ Use these references conditionally:
 
 ### Permissions
 
+- For four maps, follow `docs/TEAM_MAPS.md`. Never substitute admin roles or user-type flags for the per-account allowlist. Search by name/account; new grants cover all four maps, while legacy per-map grants can still be revoked. Subtree grants permit switching teams, not aggregation: keep all four maps local even for legacy `scope=tree` calls. Limit ancestor links to authorized goal and role labels. Verify private notes, immediate revocation, and aggregate-only Thank You with `python scripts/team_maps_smoke_test.py`; run `node scripts/atlas_views_test.mjs` for the UI. Do not import legacy scores into employee histories.
 - Treat frontend visibility as presentation only.
 - Enforce admin, ownership, module, and action permissions in the relevant `team_loop/handlers/` domain module.
 - Register new modules in `MODULE_CATALOG`, initial permissions, `module_for_path()`, frontend `pages`, and loaders.
@@ -109,6 +110,7 @@ Run at minimum:
 
 ```powershell
 python -m compileall -q server.py team_loop scripts
+python scripts\team_maps_smoke_test.py
 python scripts\process_flow_smoke_test.py
 python scripts\organization_scope_smoke_test.py
 python scripts\sso_smoke_test.py

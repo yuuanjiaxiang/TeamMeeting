@@ -233,11 +233,12 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | GET | `/api/recycle-bin` | 回收站 |
 | POST | `/api/recycle-bin/{id}/restore` | 恢复软删除记录 |
 | DELETE | `/api/recycle-bin/{id}` | 永久删除回收记录 |
-| GET/PATCH | `/api/settings` | 查询或更新系统配置 |
+| GET/PATCH | `/api/settings` | 查询或更新系统配置；四张地图分支仅根管理员可以更改 SSO 配置 |
 | GET | `/api/audit-logs` | 审计日志 |
-| GET/POST | `/api/backups` | 查询、下载信息或创建备份 |
+| GET/POST | `/api/backups` | 查询或创建备份 |
+| GET | `/api/backups/download?file=...` | 下载整库备份，仅根管理员 |
 | POST | `/api/backups/verify` | 校验备份完整性 |
-| POST | `/api/backups/restore` | 恢复指定备份 |
+| POST | `/api/backups/restore` | 恢复指定备份，仅根管理员 |
 
 ## 10. 扩展 API 的检查项
 
@@ -261,3 +262,7 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 `GET /api/thank-you/insights?from=YYYY-MM-DD&to=YYYY-MM-DD&receiver_id=ID` 遵循 `thanks.view` 和组织访问检查，只返回当前组织直属、参与感谢榜单的 TOP3 接收者。发送者范围为当前及祖先组织，和榜单口径一致；日期范围不超过一年。`receiver_id` 可省略以读取 TOP3，指定非 TOP3 或其他团队成员返回 404。报告包含 `words`（关键词及提及记录数）、`thanks`、`summary`、原文 `examples`、UTC `generated_at` 和分析方法。只复用与当前原始记录指纹一致的缓存，不返回过期文字墙。
 
 已有会议可由管理员点击“更新参会人”修改名单（PATCH `/api/meetings/{id}` 的 `participant_user_ids`）；至少一位当前团队有效成员。移除成员后，其原签到记录保留，但不计入当前名单统计。普通成员和管理员均可为当前团队本场受邀成员代签到（POST `/api/meetings/{id}/attendance`），普通成员不提交乐捐金额或收款状态，这些财务信息仅管理员可修改。上级继承会议、已结束或归档会议只读；管理员重新开启后可修改。访客不允许签到。Thank You TOP3 小心心展开关键词词云，以字号表示频率，悬停可查看提及次数；默认每周更新。
+
+## 四张地图
+
+`GET /api/team-maps` 返回当前团队本层各地图的授权，`root` 表示当前账号是否为地图根管理员。下级授权只在切换到对应团队时生效。上层关联候选仅返回 `references` 中的编号、类型、团队名和标题；目标的 `goal_id` 只能关联上层目标，项目的 `goal_id`、`role_id` 和岗位的 `parent_role_id` 可关联本层或上层。页面入口读取 `/api/me` 的 `permissions.operations["team-maps"].view`，根管理员通过 `/api/team-maps/grants` 管理授权。详见[数据与接口](TEAM_MAPS.md#数据与接口)。

@@ -100,6 +100,7 @@ MODULE_CATALOG = [
     {"key": "members", "name": "团队成员", "description": "成员档案、职责画像和团队对话"},
     {"key": "moments", "name": "团队时刻", "description": "用图片和事迹沉淀团队关键事件"},
     {"key": "dashboard", "name": "工作台", "description": "团队关键指标概览"},
+    {"key": "team-maps", "name": "四张地图", "description": "团队业务、组织、人才、氛围及推进"},
     {"key": "archive", "name": "搜索归档", "description": "跨年度检索会议、对话和早例会事项"},
     {"key": "morning", "name": "早例会", "description": "按人追踪当日事项、风险和下一步"},
     {"key": "processes", "name": "流程中心", "description": "维护流程模板并按 Checklist 推进个人流程"},

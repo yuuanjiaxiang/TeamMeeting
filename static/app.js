@@ -1,3 +1,4 @@
+import { createTeamMaps } from "./team-maps.js";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -113,6 +114,7 @@ const pages = [
   ["members", "👥", "团队成员", "先看人，再看事。成员档案、职责和团队讨论都在这里。"],
   ["moments", "◈", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
   ["dashboard", "⌂", "工作台", "快速查看团队本周重点数据。"],
+  ["team-maps", "", "四张地图", "业务、组织、人才与氛围"],
   ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
   ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
   ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
@@ -374,6 +376,7 @@ function isGuest() {
 }
 
 function canAccessPage(id) {
+  if (id === "team-maps") return !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
   if (state.permissionPreview) return state.permissionPreview.modules.includes(id);
   if (isGuest()) return Array.isArray(state.permissions?.modules) && state.permissions.modules.includes(id);
   if (isAdminView()) return true;
@@ -388,6 +391,7 @@ function canManageLinks() {
 }
 
 function canOperate(moduleKey, action = "view") {
+  if (moduleKey === "team-maps") return canAccessPage(moduleKey) && Boolean(state.permissions?.operations?.[moduleKey]?.[action]);
   if (state.permissionPreview) return Boolean(state.permissionPreview.operations?.[moduleKey]?.[action]);
   if (isAdminAccount()) return true;
   const operations = state.permissions?.operations;
@@ -711,6 +715,11 @@ function renderPageToolbar(id = state.currentPage) {
   const showDateFilter = dateFilterPages.has(id);
   toolbar.classList.toggle("toolbar-compact", !showDateFilter);
   if (periodControls) periodControls.classList.toggle("hidden", !showDateFilter);
+  $("#memberAtlasTabs").classList.toggle("hidden", !["members","team-maps"].includes(id) || !canAccessPage("team-maps"));
+  $$("[data-member-tab]").forEach(b => {
+    b.hidden = !canAccessPage(b.dataset.memberTab);
+    b.setAttribute("aria-current", b.dataset.memberTab === id ? "page" : "false");
+  });
 }
 
 function applyAuthView() {
@@ -768,6 +777,7 @@ function applyAuthView() {
 
 async function transitionToLoggedOut(showLogin = true, refresh = true) {
   const generation = ++authGeneration;
+  teamMaps.leave();
   dashboardDetails.clear();
   document.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
   document.querySelectorAll('.modal').forEach((modal) => {
@@ -834,8 +844,8 @@ async function syncAuthState(force = false) {
 
 function renderNav() {
   $("#nav").innerHTML = pages
-    .filter(([id]) => canAccessPage(id))
-    .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id ? "active" : ""}" data-page="${id}"><span>${icon}</span>${title}</button>`)
+    .filter(([id]) => id !== "team-maps" && (canAccessPage(id) || id === "members" && canAccessPage("team-maps")))
+    .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id || id === "members" && state.currentPage === "team-maps" ? "active" : ""}" data-page="${id === "members" && !canAccessPage(id) ? "team-maps" : id}"><span>${icon}</span>${title}</button>`)
     .join("");
 }
 
@@ -848,6 +858,7 @@ function switchPage(id, updateRoute = true) {
     $("#loginEntryBtn")?.classList.remove("hidden");
   }
   thanksInsights.close();
+  if (state.currentPage === "team-maps" && id !== "team-maps") teamMaps.leave();
   state.currentPage = id;
   if (updateRoute) updatePageInLocation(id);
   $$(".page").forEach((page) => page.classList.toggle("active", page.id === id));
@@ -5097,6 +5108,7 @@ function updateThankRecipientPicker(picker) {
 }
 
 function canLoadPageData(id) {
+  if (id === "team-maps") return canAccessPage(id);
   if (id === "dashboard") return !isGuest() && canLoadModule(id);
   if (id === "meetings") return canLoadModule(id);
   if (id === "users" || id === "system") return isAdminView();
@@ -5104,11 +5116,28 @@ function canLoadPageData(id) {
   return canLoadModule(id);
 }
 
+function openTeamMapsRelatedPage(id) {
+  switchPage(id, false);
+  updatePageInLocation(state.currentPage, "push");
+  refreshPageData(state.currentPage).catch(error => toast(error.message));
+}
+
+const teamMaps = createTeamMaps({
+  root: $("#team-maps"), grantsButton: $("#atlasGrantsBtn"), api, canOperate, toast, escapeHtml,
+  context: () => state.user && state.currentPage === "team-maps" && canAccessPage("team-maps")
+    ? JSON.stringify([authGeneration, state.user.id, selectedOrganizationPath(), state.viewMode, state.permissionPreview?.key])
+    : "",
+  selectTeam: selectOrganizationPath,
+  openMembers: () => openTeamMapsRelatedPage("members"),
+  openWorkbench: () => openTeamMapsRelatedPage(canAccessPage("dashboard") ? "dashboard" : "members"),
+});
+
 const pageModules = createPageRegistry();
 Object.entries({
     members: loadMembers,
     moments: loadMoments,
     dashboard: loadDashboard,
+    "team-maps": teamMaps.load,
     archive: loadArchive,
     morning: loadMorning,
     processes: loadProcesses,
@@ -6323,6 +6352,7 @@ function bindEvents() {
       refreshPageData(state.currentPage).catch((error) => toast(error.message));
     }
   });
+  $$("[data-member-tab]").forEach(b => b.addEventListener("click", () => openTeamMapsRelatedPage(b.dataset.memberTab)));
   $("#refreshBtn").addEventListener("click", () => refreshAll().catch((error) => toast(error.message)));
   $("#momentCreateButton")?.addEventListener("click", () => openMomentModal());
   $("#momentYearFilter")?.addEventListener("change", (event) => {

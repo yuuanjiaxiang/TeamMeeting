@@ -1,5 +1,6 @@
 from .database import *
 from .sso_http import *
+from .atlas_access import session_access
 
 def permissions_for(user):
     is_admin = bool(user and user.get("role") == "admin")
@@ -54,9 +55,13 @@ def permissions_for(user):
         }
         if operations.get("processes", {}).get("view"):
             operations["processes"]["create"] = True
+    with connect() as conn:
+        root, maps_view, maps_edit = session_access(conn, user)
+    operations["team-maps"] = dict(view=maps_view, create=maps_edit, edit=maps_edit, delete=False)
     modules = sorted(module for module, actions in operations.items() if actions.get("view"))
     return {
         "isAdmin": is_admin,
+        "canGrantTeamMaps": root,
         "userType": user.get("user_type") if user else GUEST_USER_TYPE_KEY,
         "modules": modules,
         "operations": operations,

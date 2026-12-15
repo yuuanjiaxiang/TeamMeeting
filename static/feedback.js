@@ -44,3 +44,68 @@ dialog.querySelector('form').onsubmit = async event => {
   } catch(error) { status.textContent = error.message; }
   finally { button.disabled = false; }
 };
+
+const inbox = document.createElement('dialog');
+inbox.id = 'feedbackInbox';
+inbox.setAttribute('aria-label', '反馈管理');
+inbox.innerHTML = `
+  <header><h2>反馈管理</h2><button type="button" class="secondary" data-close>关闭</button></header>
+  <form><input type="search" maxlength="100" placeholder="搜索提交人、标题或描述" aria-label="搜索全部团队反馈"><button>搜索</button></form>
+  <section></section>
+  <footer><span role="status"></span><button data-prev class="secondary">上一页</button><button data-next class="secondary">下一页</button></footer>`;
+document.body.append(inbox);
+const list = inbox.querySelector('section');
+const message = inbox.querySelector('[role=status]');
+const prev = inbox.querySelector('[data-prev]');
+const next = inbox.querySelector('[data-next]');
+let currentPage = 1, keyword = '', version = 0;
+
+async function loadInbox(page) {
+  const requestId = ++version;
+  list.replaceChildren();
+  prev.disabled = next.disabled = true;
+  message.textContent = '加载中…';
+  try {
+    const response = await fetch('/api/admin/feedback?' + new URLSearchParams({page, q:keyword}), {cache:'no-store'});
+    const data = await response.json();
+    if (requestId !== version) return;
+    if (!response.ok) throw new Error(data.error || '读取反馈失败');
+    for (const item of data.items) {
+      const card = document.createElement('article');
+      const title = document.createElement('strong');
+      const meta = document.createElement('small');
+      const body = document.createElement('p');
+      title.textContent = '#' + item.id + '  ' + item.title;
+      meta.textContent = [item.display_name || '已删除账号', item.username, item.created_at + ' UTC', item.page].filter(Boolean).join(' · ');
+      body.textContent = item.details;
+      card.append(title, meta, body);
+      list.append(card);
+    }
+    list.scrollTop = 0;
+    currentPage = page;
+    message.textContent = data.total ? '全部团队 · ' + data.total + ' 条 · 第 ' + page + ' 页' : (keyword ? '没有匹配的反馈' : '暂无反馈');
+    prev.disabled = page === 1;
+    next.disabled = page * 20 >= data.total;
+  } catch (error) {
+    if (requestId === version) message.textContent = error.message;
+  }
+}
+document.querySelector('#feedbackManage').onclick = () => {
+  keyword = '';
+  inbox.querySelector('form').reset();
+  inbox.showModal();
+  loadInbox(1);
+};
+inbox.querySelector('form').onsubmit = event => {
+  event.preventDefault();
+  keyword = inbox.querySelector('input').value.trim();
+  loadInbox(1);
+};
+prev.onclick = () => loadInbox(currentPage - 1);
+next.onclick = () => loadInbox(currentPage + 1);
+inbox.querySelector('[data-close]').onclick = () => inbox.close();
+inbox.onclose = () => {
+  version++;
+  list.replaceChildren();
+  message.textContent = '';
+};

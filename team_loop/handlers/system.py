@@ -1,4 +1,5 @@
 from ..permissions import *
+from ..atlas_access import is_root as atlas_root, protect_identities
 
 
 class SystemHandlerMixin:
@@ -60,6 +61,7 @@ class SystemHandlerMixin:
             elif entity_type == "team_moment":
                 conn.execute("UPDATE team_moments SET deleted_at=NULL, deleted_by=NULL WHERE id=?", (item["entity_id"],))
             elif entity_type == "user":
+                protect_identities(conn, admin, [item["entity_id"]])
                 conn.execute("UPDATE users SET active=1 WHERE id=?", (item["entity_id"],))
                 conn.execute("UPDATE members SET active=1 WHERE user_id=?", (item["entity_id"],))
             else:
@@ -406,7 +408,7 @@ class SystemHandlerMixin:
         return {"ok": ok, "message": message, "counts": counts, "backups": self.list_backups()}
 
     def restore_backup(self):
-        admin = self.require_admin()
+        admin = self.require_atlas_root()
         filename, file_path = self.backup_path_from_payload()
         ok, message, counts = self.inspect_backup_file(file_path)
         self.update_backup_check_result(filename, ok, message, counts)
@@ -618,7 +620,7 @@ class SystemHandlerMixin:
             for key, value in settings.items():
                 if key not in allowed:
                     continue
-                row = conn.execute("SELECT value_type FROM system_settings WHERE key=?", (key,)).fetchone()
+                row = conn.execute("SELECT value_type,value FROM system_settings WHERE key=?", (key,)).fetchone()
                 if not row:
                     continue
                 normalized = str(value).strip()
@@ -646,6 +648,8 @@ class SystemHandlerMixin:
                     raise AppError(400, "身份平台协议不正确")
                 if key == "sso_default_user_type":
                     normalized = GUEST_USER_TYPE_KEY
+                if key.startswith("sso_") and normalized != row["value"] and not atlas_root(conn, admin):
+                    raise AppError(403, "只有根管理员可以更改登录身份源")
                 conn.execute(
                     "UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?",
                     (normalized, admin["id"], now_iso(), key),

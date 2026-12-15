@@ -7,6 +7,7 @@
 | 读者 | 建议阅读顺序 |
 | --- | --- |
 | 普通成员 | [使用手册](USER_GUIDE.md) |
+| 四张地图试用团队 | [分支选择](BRANCHES.md) → [白名单、岗位树与员工档案](TEAM_MAPS.md) |
 | 管理员 | [使用手册](USER_GUIDE.md) → [部署与运维](DEPLOYMENT.md) → [数据库与备份](DATABASE.md) |
 | 新开发者 | [二次开发指南](DEVELOPMENT.md) → [API 参考](API.md) → [数据库与备份](DATABASE.md) |
 | 知识库建设者 | [本地业务知识库方案](KNOWLEDGE_BASE.md) → [二次开发指南](DEVELOPMENT.md) → [部署与运维](DEPLOYMENT.md) |

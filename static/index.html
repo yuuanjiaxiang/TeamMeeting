@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/meeting-workspace.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/links-workspace.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/dashboard-details.css?v=20260915" />
+    <link rel="stylesheet" href="/team-maps.css?v=20261216" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261216-desktop" />
   </head>
   <body data-theme="miro">
@@ -76,7 +77,12 @@
           <header class="topbar">
             <div>
               <h1 id="pageTitle">团队成员</h1>
+              <button id="atlasGrantsBtn" type="button" class="hidden" aria-haspopup="dialog"><span>根管理员</span>授权白名单</button>
               <p id="pageDesc">先看人，再看事。成员档案、职责和团队讨论都在这里。</p>
+            </div>
+            <div id="memberAtlasTabs" class="atlas-page-tabs hidden" role="navigation" aria-label="团队成员视图">
+              <button type="button" data-member-tab="members">团队成员</button>
+              <button type="button" data-member-tab="team-maps">四张地图</button>
             </div>
             <div class="toolbar" id="pageToolbar">
               <div class="period-controls" id="periodControls">
@@ -553,6 +559,13 @@
             </div>
           </div>
 
+          <section id="team-maps" class="page">
+            <div data-tm-content tabindex="-1" aria-label="四张地图内容"></div>
+            <dialog class="tm-dialog" aria-labelledby="tmDialogTitle">
+              <header><h2 id="tmDialogTitle"></h2><button type="button" class="secondary" data-tm-close aria-label="关闭">×</button></header>
+              <div data-tm-dialog-body></div>
+            </dialog>
+          </section>
           <section id="dashboard" class="page">
             <div class="metrics">
               <div><button type="button" class="dashboard-metric" data-dashboard-detail="scores" aria-haspopup="dialog" disabled><span id="metricScoreLabel">我的红榜 / 黑榜积分</span><strong id="metricScore">红 0 / 黑 0</strong></button></div>
@@ -1380,6 +1393,7 @@
                   <h2>系统配置中心</h2>
                   <p>维护会议、排班、Thank You、备份等全局参数。</p>
                 </div>
+                <button type="button" id="feedbackManage" class="admin-only hidden">反馈管理</button>
               </div>
               <form id="settingsForm" class="settings-form" autocomplete="off" data-form-type="other"></form>
             </section>
