@@ -15,6 +15,36 @@ export function period(center, days) {
   return {from, to:shiftDay(from,days-1)};
 }
 
+// Older calendar responses contain a year of nodes without a trunk catalog.
+// Recover the branch names before filtering so other branches stay selectable.
+export function normalizeCalendar(data, range, trunk) {
+  if (!Array.isArray(data?.nodes) || (data.feature_plans != null && !Array.isArray(data.feature_plans))) {
+    throw new Error("版本排期数据不完整，请重新加载或检查服务版本");
+  }
+  const plans = data.feature_plans ?? [];
+  const branches = new Map();
+  for (const t of Array.isArray(data.trunks) ? data.trunks : []) {
+    if (t?.code) branches.set(t.code,t);
+  }
+  let {previous, next} = data;
+  const visible = item => {
+    if (!item?.trunk || typeof item.stamp !== "string" || !/^\d{4}-\d\d-\d\d/.test(item.stamp)) {
+      throw new Error("版本排期缺少分支或转测日期，请检查服务版本");
+    }
+    const code = item.trunk;
+    if (!branches.has(code)) branches.set(code,{code,name:item.model || code});
+    if (trunk && code !== trunk) return false;
+    const day = item.stamp.slice(0,10);
+    if (day < range.from && (!previous || day > previous)) previous = day;
+    if (day > range.to && (!next || day < next)) next = day;
+    return day >= range.from && day <= range.to;
+  };
+  const nodes = data.nodes.filter(visible);
+  const feature_plans = plans.filter(visible);
+  return {...data, nodes, feature_plans, trunks:[...branches.values()], previous, next,
+    methods:Array.isArray(data.methods) ? data.methods : []};
+}
+
 const colors = ["#0883ca", "#8050d6", "#008c7c", "#d77724", "#4157d5", "#c34379"];
 const shortDate = day => day.slice(5).replace("-","/");
 const distance = (a,b) => (Date.parse(b)-Date.parse(a))/86400000;

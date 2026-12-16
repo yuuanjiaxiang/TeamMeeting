@@ -1,8 +1,14 @@
-import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans } from "./release-timeline.js";
+import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261216-calendar";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
 const query = values => new URLSearchParams(values).toString();
+
+function requireLists(data, label, ...keys) {
+  if (keys.some(key => !Array.isArray(data?.[key]))) {
+    throw new Error(label+"数据不完整，请刷新后重试");
+  }
+}
 
 export function createReleases({ root, api, canOperate, escapeHtml: e, toast, invalidate, context }) {
   const $ = selector => root.querySelector(selector);
@@ -122,7 +128,9 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-span]").value = String(days);
     let data;
     try {
-      data = await api(base+"calendar?"+query({...range, trunk}));
+      const response = await api(base+"calendar?"+query({...range, trunk}));
+      if (!alive(id)) return;
+      data = normalizeCalendar(response,range,trunk);
     } catch (err) {
       if (!alive(id)) return;
       view.removeAttribute("aria-busy");
@@ -136,11 +144,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       }
       throw err;
     }
-    if (!alive(id)) return;
     calendar = {...withFeaturePlans(data), range, position:requested};
     const codes = data.trunks.map(t=>t.code);
     $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+options(codes,trunk);
-    $(".rl-count").textContent = data.feature_plans?.length
+    $(".rl-count").textContent = data.feature_plans.length
       ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
       : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
     const anchor = Date.parse(center);
@@ -171,6 +178,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     try {
       const data = await api(base+"branches?"+query({id:origin.id}));
       if (!alive(g) || !btn.isConnected) return;
+      requireLists(data,"特性分支","branches");
       if (data.serial !== calendar.serial) return load();
       show(label(origin)+" · 特性分支", `<div class="rl-twigs">${data.branches.map(f =>
         `<button ${f.route ? `data-trace="${f.route}"` : `data-feature-id="${f.id}"`}>
@@ -212,6 +220,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const serial = ++pageSeq, g = generation;
     const data = await api(base+"package?"+query({id:node.id,scope,sub,page}));
     if (!alive(g) || serial !== pageSeq) return;
+    requireLists(data,"随包清单","groups","items");
     if (data.serial !== calendar.serial) return load();
     const { groups, counts, items, size } = data;
     if (!groups.length) { $(".rl-list").innerHTML = '<p class="rl-none">该版本暂无关联的交付记录</p>'; return; }
@@ -261,6 +270,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const g = generation, request = ++traceSeq;
     const data = await api(base+"trace?"+query(feature ? {feature} : {id}));
     if (!alive(g) || request !== traceSeq) return;
+    requireLists(data,"关联详情","revisions","targets","links","related");
     if (data.serial !== calendar.serial) {
       await load();
       if (alive(g+1)) return trace(id, feature, pending);
@@ -303,8 +313,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
 
   async function search(term) {
     const request = ++searchSeq, g = generation;
-    const { matches } = await api(base+"search?"+query({q:term}));
+    const data = await api(base+"search?"+query({q:term}));
     if (!alive(g) || request !== searchSeq) return;
+    requireLists(data,"搜索结果","matches");
+    const {matches} = data;
     $(".rl-results").innerHTML = matches.map(m => `<button data-jump="${m.node}" data-stamp="${m.stamp.slice(0,10)}" data-open="${m.route || ""}" data-feature="${m.feature || ""}" data-rev="${e(m.rev || "")}">
       <b>${m.number ? e(m.number)+" · " : ""}${m.name ? featureLabel(m) : e(m.code)}</b>
       <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp.slice(0,10))}</small></button>`).join("")
@@ -336,6 +348,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!alive(g) || traceSeq !== request) return;
     const report = await api(base+"preview", {method:"POST",body:JSON.stringify({file:encoded})});
     if (!alive(g) || traceSeq !== request) return;
+    requireLists(report,"导入预览","errors","changes");
     preview = {file:encoded, token:report.token};
     const {created, updated, unchanged, invalid, errors, changes} = report;
     show("导入预览", `<b>${e(file.name)}</b>

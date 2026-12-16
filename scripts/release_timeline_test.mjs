@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { layout, period, shiftDay, timeline, withFeaturePlans } from "../static/release-timeline.js";
+import { layout, normalizeCalendar, period, shiftDay, timeline, withFeaturePlans } from "../static/release-timeline.js";
 
 const today = "2027-01-01";
 const range = period(today, 84);
@@ -44,6 +44,27 @@ assert.equal(graph.width,1630);
 
 const feature = {route:2, feature:5, target:2, trunk:"A", main_version:"V2", branch:"<feature>",
   version:'F-"1"', stamp:"2027-01-01 08:00"};
+// An old server can return annual data for a range request, with no trunks list.
+const annual = {year:"2027", nodes:[
+  {...record(9,"B","2026-10-30 12:00"),model:"外场"},...data.nodes,record(10,"C","2027-02-13 09:00")
+]};
+const legacy = normalizeCalendar(annual,range,"");
+assert.deepEqual(legacy.trunks.map(t=>t.code),["B","A","C"]);
+assert.equal(legacy.trunks[0].name,"外场");
+assert.deepEqual(legacy.nodes,data.nodes);
+assert.deepEqual(legacy.methods,[]);
+assert.deepEqual(legacy.feature_plans,[]);
+assert.equal(legacy.previous,"2026-10-30");
+assert.equal(legacy.next,"2027-02-13");
+assert.equal(timeline(legacy,3,range,today,e).match(/data-node=/g).length,4);
+assert.deepEqual(normalizeCalendar(annual,range,"B").nodes.map(n=>n.id),[3]);
+assert.deepEqual(normalizeCalendar({nodes:[],trunks:null},range).trunks,[]);
+assert.deepEqual(normalizeCalendar(data,range).trunks,data.trunks);
+const featureView = normalizeCalendar({nodes:[],feature_plans:[feature]},range);
+assert.deepEqual(featureView.trunks,[{code:"A",name:"A"}]);
+assert.match(timeline(withFeaturePlans(featureView),-2,range,today,e),/data-node="-2"/);
+assert.throws(()=>normalizeCalendar({},range),/排期数据不完整/);
+assert.throws(()=>normalizeCalendar({nodes:[{}]},range),/分支或转测日期/);
 const paired = withFeaturePlans({...data, feature_plans:[feature, {...feature,route:4,target:4,stamp:"2027-01-02 09:00"}]});
 assert.equal(paired.trunks.length,data.trunks.length+1);
 assert.equal(paired.nodes.length,data.nodes.length+2);

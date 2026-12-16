@@ -24,8 +24,6 @@ def calendar(db, org, query):
         if not 0 <= (end-start).days < 168:
             raise AppError(400, "请选择 1 到 168 天的时段")
         params.update(start=start.isoformat(), end=end.isoformat()+" 23:59")
-        result["trunks"] = rows_to_list(db.execute(
-            "SELECT code,name FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
         if query.get("trunk"):
             params["trunk"] = query["trunk"]
             where += " AND n.trunk=:trunk"
@@ -49,6 +47,8 @@ def calendar(db, org, query):
         result.update(years=years, year=params["year"])
         where += f" AND substr({DATE},1,4)=:year"
         feature_where += " AND substr(r.feature_test_plan,1,4)=:year"
+    result["trunks"] = rows_to_list(db.execute(
+        "SELECT code,name FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
     result["feature_plans"] = rows_to_list(db.execute("""SELECT r.id AS route,r.target,
         r.feature_test_plan AS stamp,v.code AS version,f.id AS feature,f.branch,n.trunk,
         n.version AS main_version,n.test_plan AS main_test_plan""" + JOIN +

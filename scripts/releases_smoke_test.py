@@ -34,7 +34,7 @@ def exercise(base, app):
             db.execute("DROP TABLE rel_"+table)
     with ThreadPoolExecutor(max_workers=4) as pool:
         calendars = list(pool.map(lambda _: call("calendar", who=reader), range(4)))
-    assert all(c["serial"] == 0 and not c["nodes"] for c in calendars)
+    assert all(c["serial"] == 0 and c["trunks"] == c["nodes"] == c["feature_plans"] == [] for c in calendars)
 
     assert read_workbook(base64.b64decode(call("template")["file"])) == {PLAN: []}
     template = call("template?sample=1")
@@ -53,6 +53,9 @@ def exercise(base, app):
     assert apply(sample)["unchanged"] == preview["created"]
     cal = call("calendar", who=reader)
     assert len(cal["nodes"]) == 48
+    assert [t["code"] for t in cal["trunks"]] == list("ABCD")
+    assert call("calendar?year=2026")["trunks"] == cal["trunks"]
+    assert call("calendar?from=2026-10-01&to=2026-11-30&trunk=B")["trunks"] == cal["trunks"]
     b = next(n for n in cal["nodes"] if n["trunk"] == "B" and n["code"] == "N11")
     assert (b["actual"], b["planned"]) == (1, 2)
     assert b["stamp"] == "2026-11-18 09:00"
@@ -230,7 +233,8 @@ def exercise(base, app):
     assert not call("calendar")["nodes"]
     isolated = call(window)
     assert not isolated["trunks"] and not isolated["nodes"] and not isolated["previous"] and not isolated["next"]
-    assert not call("calendar?year=2028")["feature_plans"]
+    isolated_year = call("calendar?year=2028")
+    assert isolated_year["trunks"] == isolated_year["nodes"] == isolated_year["feature_plans"] == []
     call("trace?id="+str(features[0]["route"]), expected=404)
     call("branches?id="+str(b["id"]), expected=404)
     call(trace, expected=404)
