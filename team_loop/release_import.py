@@ -1,4 +1,5 @@
 """One set of natural keys and validation rules for workbooks and ticket feeds."""
+from collections import defaultdict
 from datetime import datetime, timedelta
 import re
 from urllib.parse import urlsplit
@@ -87,27 +88,32 @@ class Importer:
     def __init__(self, conn, org, apply):
         self.conn, self.org, self.apply = conn, org, apply
         self.cache, self.seen, self.supplied = {}, set(), {}
+        # Preview sees virtual records while apply sees its own SQL writes. Resolve
+        # both against the same set of earlier rows, including qualified names.
+        self.plan_nodes = defaultdict(set)
+        self.plan_features = defaultdict(set)
+        self.plan_links = defaultdict(set)
         self.allowed = methods(conn, org)
         self.report = dict(created=0, updated=0, unchanged=0, invalid=0, errors=[], changes=[])
 
-    def get(self, key):
-        field, pairs = key
+    def get(self, table, identity):
+        key = (table, tuple(identity.items()))
         if key not in self.cache:
-            where = " AND ".join(col+"=?" for col, _ in pairs)
-            row = self.conn.execute(f"SELECT * FROM rel_{field} WHERE org=? AND {where}",
-                                    (self.org, *(val for _, val in pairs))).fetchone()
+            where = " AND ".join(col+"=?" for col in identity)
+            row = self.conn.execute(f"SELECT * FROM rel_{table} WHERE org=? AND {where}",
+                                    (self.org, *identity.values())).fetchone()
             self.cache[key] = dict(row) if row else {}
         return self.cache[key]
 
     def lookup(self, table, field, **fields):
-        obj = self.get((table, tuple(fields.items())))
+        obj = self.get(table, fields)
         if not obj:
             raise InvalidRow(field, f"找不到对应记录或节点归属不符：{list(fields.values())[-1]}")
         return obj
 
     def put(self, table, identity, **patch):
         key = (table, tuple(identity.items()))
-        old = self.get(key)
+        old = self.get(table, identity)
         fields = {k: v for k, v in patch.items() if v is not None and v != ""}
         prior = self.supplied.setdefault(key, {})
         if any(k in prior and prior[k] != v for k, v in fields.items()):
@@ -137,6 +143,92 @@ class Importer:
             raise InvalidRow(field, "文件内存在重复编号或关联")
         self.seen.add(key)
 
+    def plan_node(self, version, stamp, trunk=None, feature=None):
+        """Resolve the actual trunk and node code, including old independently coded nodes."""
+        field = "预计转测版本" if trunk else "主干分支版本号"
+        # Only a spaced separator is special. Preserve slashes in ordinary version strings.
+        if trunk is None and " / " in version:
+            trunk, version = (part.strip() for part in version.split(" / ", 1))
+            self.lookup("trunk", field, code=trunk)
+        matches = {tuple(row) for row in self.conn.execute("""SELECT trunk,code FROM rel_node
+            WHERE org=? AND version=? AND (? IS NULL OR trunk=?) LIMIT 2""",
+            (self.org, version, trunk, trunk))}
+        if trunk is None:
+            matches.update(self.plan_nodes[version])
+        if len(matches) > 1 and feature:
+            # A known pair can identify one package even when several trunks use V11.
+            code, revision = feature
+            linked = {tuple(row) for row in self.conn.execute("""SELECT DISTINCT n.trunk,n.code FROM rel_node n
+                JOIN rel_route r ON r.org=n.org AND r.target=n.id
+                JOIN rel_revision v ON v.org=r.org AND v.id=r.revision
+                JOIN rel_feature f ON f.org=v.org AND f.id=v.feature
+                WHERE n.org=? AND n.version=? AND (? IS NULL OR n.trunk=?)
+                AND v.code=? AND (? IS NULL OR f.code=?) LIMIT 2""",
+                (self.org, version, trunk, trunk, revision, code, code))}
+            linked.update((t, c) for t, c, f in self.plan_links[version, revision]
+                          if (not trunk or trunk == t) and (not code or code == f))
+            if len(linked) == 1:
+                matches = linked
+        if len(matches) > 1:
+            if trunk is None:
+                raise InvalidRow(field, "多个节点同名，请用「主干编码 / 版本号」区分，或用旧版明细表指定节点")
+            raise InvalidRow(field, "该分支有多个同名版本，请用原明细表指定节点编码")
+        node_code = version
+        if matches:
+            trunk, node_code = matches.pop()
+        elif trunk is None:
+            mains = self.conn.execute("""SELECT code FROM rel_trunk WHERE org=?
+                AND (lower(code) IN ('main','master','主线','主干') OR name IN ('主线','主干')) LIMIT 2""",
+                (self.org,)).fetchall()
+            if len(mains) > 1:
+                raise InvalidRow(field, "存在多个主干，请用「主干编码 / 版本号」指定")
+            trunk = mains[0]["code"] if mains else "主干"
+        key = dict(trunk=trunk, code=node_code)
+        node = self.get("node", key)
+        if node and node["version"] != version:
+            raise InvalidRow(field, "该编号已用于其他版本，请核对原节点编码")
+        if (trunk, node_code) in self.plan_nodes[version]:
+            if node["test_plan"] != stamp:
+                raise InvalidRow("主干转测时间", "同一主干版本的转测时间不一致")
+            return node
+        if not self.get("trunk", dict(code=trunk)):
+            self.put("trunk", dict(code=trunk), name=trunk)
+        self.plan_nodes[version].add((trunk, node_code))
+        return self.put("node", key, version=version, test_plan=stamp)
+
+    def plan_feature(self, target, code, version, stamp):
+        """Use an existing delivery when possible, without changing its origin or actuals."""
+        field = "特性分支版本号"
+        # A legacy revision code like D01 can occur under many features. Prefer
+        # the one already attached to this package, otherwise require a unique match.
+        candidates = self.conn.execute("""SELECT f.code, r.id AS route
+            FROM rel_revision v JOIN rel_feature f ON f.org=v.org AND f.id=v.feature
+            LEFT JOIN rel_route r ON r.org=v.org AND r.revision=v.id AND r.target=?
+            WHERE v.org=? AND v.code=? AND (? IS NULL OR f.code=?)
+            ORDER BY r.id IS NULL LIMIT 2""", (target["id"], self.org, version, code, code)).fetchall()
+        matches = {row["code"] for row in candidates}
+        linked = {row["code"] for row in candidates if row["route"]}
+        links = self.plan_links[target["version"], version]
+        if code is None:
+            matches.update(self.plan_features[version])
+            linked.update(f for t, c, f in links if (t, c) == (target["trunk"], target["code"]))
+        choices = linked or matches
+        if len(choices) > 1:
+            raise InvalidRow(field, "多个特性版本同名，请用「特性编号 / 版本号」指定")
+        if choices or code:
+            code = choices.pop() if choices else code
+            feature = self.lookup("feature", field, code=code)
+        else:
+            if self.get("feature", dict(code=version)):
+                raise InvalidRow(field, "版本号与已有特性编号冲突，请用「特性编号 / 版本号」指定")
+            feature = self.put("feature", dict(code=version), name=version, branch=version,
+                               subsystem="特性分支", origin=target["id"])
+        rev = self.put("revision", dict(feature=feature["id"], code=version))
+        self.unique(field, target["id"], rev["id"])
+        self.put("route", dict(revision=rev["id"], target=target["id"]), feature_test_plan=stamp)
+        self.plan_features[version].add(feature["code"])
+        links.add((target["trunk"], target["code"], feature["code"]))
+
     def process(self, sheet, row):
         def val(field, required=True):
             s = row.get(field, "")
@@ -160,37 +252,40 @@ class Importer:
         def node(t, n):
             return self.lookup("node", n, trunk=val(t), code=val(n))
 
-        def previous(table, identity):
-            return self.get((table, tuple(identity.items())))
-
         if sheet == PLAN:
-            trunk, version = val("版本分支"), val("预计转测版本")
-            stamp = timestamp(val("预计转测时间"), "预计转测时间")
-            self.unique("预计转测版本", trunk, version)
-            # Older imports used an independent node code (e.g. N11 for V11).
-            matches = self.conn.execute("""SELECT code FROM rel_node
-                WHERE org=? AND trunk=? AND version=? LIMIT 2""", (self.org, trunk, version)).fetchall()
-            if len(matches) > 1:
-                raise InvalidRow("预计转测版本", "该分支有多个同名版本，请用原明细表指定节点编码")
-            key = dict(trunk=trunk, code=matches[0]["code"] if matches else version)
-            if not matches and previous("node", key):
-                raise InvalidRow("预计转测版本", "该编号已用于其他版本，请核对原节点编码")
-            if not previous("trunk", dict(code=trunk)):
-                self.put("trunk", dict(code=trunk), name=trunk)
-            self.put("node", key, version=version, test_plan=stamp)
-            return f"{trunk} / {version} · {stamp}"
+            if "版本分支" in row:
+                trunk, version = val("版本分支"), val("预计转测版本")
+                stamp = timestamp(val("预计转测时间"), "预计转测时间")
+                self.unique("预计转测版本", trunk, version)
+                self.plan_node(version, stamp, trunk)
+                return f"{trunk} / {version} · {stamp}"
+            version = val("主干分支版本号")
+            stamp = timestamp(val("主干转测时间"), "主干转测时间")
+            feature = val("特性分支版本号", bool(row.get("特性转测时间")))
+            feature_stamp = timestamp(val("特性转测时间"), "特性转测时间") if feature else None
+            ref = None
+            if feature:
+                code, _, revision = feature.rpartition(" / ")
+                ref = (code.strip() or None, revision.strip())
+            target = self.plan_node(version, stamp, feature=ref)
+            label = f"{target['trunk']} / {target['version']} · {stamp}"
+            if ref:
+                self.plan_feature(target, *ref, feature_stamp)
+                return f"{label}　关联 {feature} · {feature_stamp}"
+            self.unique("主干分支版本号", target["id"], None)
+            return label
 
         if sheet == TRUNKS:
             code = val("主干编码")
             self.unique("主干编码", code)
-            self.put("trunk", dict(code=code), name=val("主干名称", not previous("trunk", dict(code=code))))
+            self.put("trunk", dict(code=code), name=val("主干名称", not self.get("trunk", dict(code=code))))
             return code
         if sheet == NODES:
             trunk, code = val("主干编码"), val("节点编码")
             self.unique("节点编码", trunk, code)
             self.lookup("trunk", "主干编码", code=trunk)
             key = dict(trunk=trunk, code=code)
-            old = previous("node", key)
+            old = self.get("node", key)
             plan, actual = date("计划出包"), date("实际出包")
             transfer, tested = date("计划转测"), date("实际转测")
             if not (plan or actual or transfer or tested or old):
@@ -201,7 +296,7 @@ class Importer:
         if sheet == FEATURES:
             code, revision = val("特性编号"), val("子系统节点")
             self.unique("子系统节点", code, revision)
-            new = not previous("feature", dict(code=code))
+            new = not self.get("feature", dict(code=code))
             origin = node("来源主干", "来源节点")["id"] if new or row.get("来源主干") or row.get("来源节点") else None
             f = self.put("feature", dict(code=code), name=val("特性名称", new), subsystem=val("子系统", new),
                          branch=val("分支名", new), origin=origin)
@@ -210,7 +305,7 @@ class Importer:
         if sheet in (SRS, ISSUES):
             number, source = val("编号"), val("来源")
             key = dict(kind="sr" if sheet == SRS else "issue", source=source, number=number)
-            old = previous("ticket", key)
+            old = self.get("ticket", key)
             ticket = self.put("ticket", key, title=val("描述" if sheet == SRS else "标题", not old),
                               progress=val("进展" if sheet == SRS else "状态", False))
             if not any(row.get(k) for k in ("特性编号", "子系统节点", "目标主干", "目标节点")):
@@ -235,7 +330,7 @@ class Importer:
             key = dict(revision=rev["id"], target=target["id"])
             if sheet == ROUTES:
                 self.unique("目标节点", *key.values())
-                old = previous("route", key)
+                old = self.get("route", key)
                 merged = date("实际合入") or old.get("merged")
                 confirmed = flag("确认随包", old.get("confirmed", 0))
                 if confirmed and not (merged and target.get("packed")):
@@ -260,7 +355,7 @@ class Importer:
             for field, attr in (("验证节点", "verified_at"), ("交付节点", "delivered_at")):
                 if val(field, False):
                     patch[attr] = self.lookup("node", field, trunk=trunk, code=row[field])["id"]
-            check_link({**previous("link", key), **patch}, self.allowed, route)
+            check_link({**self.get("link", key), **patch}, self.allowed, route)
         self.put("link", key, **patch)
         return f"{number} / {code} / {trunk}"
 

@@ -1,5 +1,6 @@
 """Check the release UI's HTTP contract against an isolated Team Loop database."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 import tempfile
@@ -8,7 +9,7 @@ from pathlib import Path
 from forum_smoke_test import ROOT, start_server, login, request_json
 
 
-def exercise(base):
+def exercise(base, app):
     from team_loop.release_excel import workbook, read_workbook, PLAN, NODES, ROUTES
     from team_loop.release_example import example
     admin = login(base, "admin", "admin123")
@@ -23,14 +24,23 @@ def exercise(base):
         assert not preview["invalid"], preview
         return call("apply", dict(payload, token=preview["token"]))
 
-    def book(data):
-        return {"file": base64.b64encode(workbook(data)).decode()}
+    def book(data, *, legacy=False):
+        return {"file": base64.b64encode(workbook(data, legacy_plan=legacy)).decode()}
+
+    # Simulate a database restored from before version management existed, while
+    # the service is already running. Exercise concurrent cold reads before any import.
+    with app.connect() as db:
+        for table in ("version", "link", "ticket", "route", "revision", "feature", "node", "trunk", "strategy"):
+            db.execute("DROP TABLE rel_"+table)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        calendars = list(pool.map(lambda _: call("calendar", who=reader), range(4)))
+    assert all(c["serial"] == 0 and not c["nodes"] for c in calendars)
 
     assert read_workbook(base64.b64decode(call("template")["file"])) == {PLAN: []}
     template = call("template?sample=1")
     downloaded = read_workbook(base64.b64decode(template["file"]))
     assert list(downloaded) == [PLAN]
-    assert list(downloaded[PLAN][0][1]) == ["版本分支", "预计转测版本", "预计转测时间"]
+    assert list(downloaded[PLAN][0][1]) == ["主干分支版本号", "主干转测时间", "特性分支版本号", "特性转测时间"]
     assert not call("preview", template)["invalid"]
     call("template", expected=403, who=reader)
     sample = book(example())
@@ -98,7 +108,7 @@ def exercise(base):
     assert any(err[:3] == [ROUTES, 5, "目标节点"] for err in errors["errors"])
     # Replan an old node with a separate code; do not replace actuals or links.
     plan = book({PLAN: [["B", "V11", "2026-12-31 23:59"], ["B", "V13", "2027-01-01"],
-                        ["新分支", "V13", "2027-01-01 11:00"], ["新分支", "V14", "2027-01-01 12:00"]]})
+                        ["新分支", "V13", "2027-01-01 11:00"], ["新分支", "V14", "2027-01-01 12:00"]]}, legacy=True)
     report = apply(plan)
     assert report["updated"] == 1 and report["created"] == 3, report
     assert apply(plan)["unchanged"] == 4
@@ -117,16 +127,111 @@ def exercise(base):
                   "from=2026-01-02&to=2026-01-01", "from=2026-01-01&to=2026-12-31"):
         call("calendar?"+value, expected=400)
     bad_plan = book({PLAN: [["B", "N11", "2027-01-02"], ["A", "new", ""],
-                            ["A", "other", "2027-02-31"], ["B", "V11", "2027-01-01"], ["B", "V11", "2027-01-02"]]})
+                            ["A", "other", "2027-02-31"], ["B", "V11", "2027-01-01"], ["B", "V11", "2027-01-02"]]}, legacy=True)
     failed = call("preview", bad_plan)
     assert not failed["token"] and failed["invalid"] == 4, failed
     assert call(window)["serial"] == cross["serial"]
     apply(book({NODES: [["A", "C1", "V11", "", "", "2026-11-01"]]}))
-    assert call("preview", book({PLAN: [["A", "V11", "2026-12-01"]]}))["invalid"] == 1
+    assert call("preview", book({PLAN: [["A", "V11", "2026-12-01"]]}, legacy=True))["invalid"] == 1
+
+    # A missing serial table must not cause a 500, reset links or allow stale writes.
+    old_serial = call("calendar")["serial"]
+    stale = call("preview", template)["token"]
+    with app.connect() as db:
+        db.execute("DROP TABLE rel_version")
+    recovered = call("calendar")["serial"]
+    assert recovered != old_serial
+    call("apply", dict(template, token=stale), 409)
+    call("strategy", dict(serial=old_serial, name="旧页面"), 409)
+    assert call(trace)["links"][0]["delivery"] == "已交付"
+    app.init_db()
+    assert call("calendar")["serial"] == recovered
+    assert not call("preview", book({PLAN: [["V11", "2027-01-01", "", ""]]}))["token"]
+    # V11 and D01 each occur more than once, but only B / N11 carries D01.
+    inferred = book({PLAN: [["V11", "2026-12-31 23:59", "D01", "2026-12-28 11:00"]]})
+    assert apply(inferred)["updated"] == 1
+    assert apply(inferred)["unchanged"] == 1
+    inferred_route = next(r for r in call(path+"actual")["items"] if r["rev"] == "D01")
+    assert inferred_route["code"] == "F-207" and inferred_route["feature_test_plan"] == "2026-12-28 11:00"
+    ambiguous = book({PLAN: [["V11", "2027-01-01", "D02", "2026-12-29"],
+                             ["V13", "2027-01-01", "D01", "2026-12-29"]]})
+    assert call("preview", ambiguous)["invalid"] == 2
+    collision = book({PLAN: [["B / V11", "2027-01-01", "D02", "2026-12-29"],
+                             ["B / N11", "2027-01-01", "", ""]]})
+    assert call("preview", collision)["invalid"] == 1
+    # A qualified legacy target keeps its original code, actuals and SR state.
+    existing = book({PLAN: [["B / V11", "2027-01-02", "D02", "2026-12-29 11:00"]]})
+    assert apply(existing)["updated"] == 1
+    kept = call(trace)
+    assert kept["links"][0]["delivery"] == "已交付"
+    changed = next(t for t in kept["targets"] if t["id"] == route["id"])
+    assert changed["test_plan"] == "2027-01-02 00:00" and changed["code"] == "N11"
+    assert changed["feature_test_plan"] == "2026-12-29 11:00"
+    assert changed["merged"] == route["merged"] and changed["confirmed"] and changed["plan"] == route["plan"]
+    assert next(t for t in kept["targets"] if t["trunk"] == "A")["feature_test_plan"] is None
+    assert apply(existing)["unchanged"] == 1
+
+    # Four visible fields, including several features per target and a standalone package.
+    rows = [["M01","2028-01-05 09:00","F01","2027-12-26 11:30"],
+            ["M01","2028-01-05 09:00","F02","2028-01-02 12:00"],
+            ["M02","2028-02-05 09:00","F01","2028-02-01 14:00"],
+            ["M03","2028-03-01 10:00","",""]]
+    paired = book({PLAN: rows})
+    check = call("preview", paired)
+    assert check["created"] == 4 and check["token"], check
+    assert not call("search?q=M01")["matches"]
+    result = apply(paired)
+    assert result["created"] == 4 and result["changes"] == check["changes"]
+    assert apply(paired)["unchanged"] == 4
+    cal = call("calendar?year=2028")
+    assert len(cal["nodes"]) == 3 and len(cal["feature_plans"]) == 2
+    m1, m2, m3 = cal["nodes"]
+    assert (m1["branches"], m1["planned"], m1["actual"]) == (2,2,0)
+    assert m2["branches"] == 1 and m3["branches"] == m3["planned"] == 0
+    assert not m1["packed"] and not m1["tested"]
+    features = call("branches?id="+str(m1["id"]))["branches"]
+    assert {f["revision"] for f in features} == {"F01", "F02"}
+    assert call("branches?id="+str(m2["id"]))["branches"][0]["feature_test_plan"] == "2028-02-01 14:00"
+    one = call("calendar?from=2027-12-26&to=2027-12-26", who=reader)
+    assert not one["nodes"] and len(one["feature_plans"]) == 1 and one["next"] == "2028-01-02"
+    assert one["feature_plans"][0]["target"] == m1["id"]
+    assert not call("calendar?from=2027-12-26&to=2027-12-26&trunk=A")["feature_plans"]
+    items = call(f"package?id={m1['id']}")["items"]
+    assert {item["rev"] for item in items} == {"F01", "F02"}
+    assert all(not any(r[k] for k in ("merged", "plan", "confirmed")) for r in items)
+    assert len(call("search?q=F01")["matches"]) == 2
+    rows[0][3] = "2027-12-27 16:20"
+    assert apply(book({PLAN: rows}))["updated"] == 1
+    paired_trace = call("trace?id="+str(features[0]["route"]))
+    assert [t["feature_test_plan"] for t in paired_trace["targets"]] == ["2027-12-27 16:20", "2028-02-01 14:00"]
+    assert len(paired_trace["revisions"]) == 1
+    invalid = book({PLAN:[rows[0], rows[0], ["M01","2028-01-04","F03","2028-01-02"],
+                          ["M10","2028-01-02","F10",""], ["M11","2028-01-03","","2028-01-02"],
+                          ["M12","2028-01-03","F10","not-a-date"], ["M13","","",""]]})
+    failed = call("preview",invalid)
+    assert failed["invalid"] == 6 and not failed["token"], failed
+    assert not call("search?q=M10")["matches"]
+    # Qualified names introduced earlier in the workbook resolve identically
+    # before and after the rows have real database IDs.
+    mixed = book({PLAN: [
+        ["B / VX", "2029-01-03", "F-101 / D03", "2029-01-01"],
+        ["VX", "2029-01-03", "FX-02", "2029-01-02"],
+        ["VY", "2029-01-04", "D03", "2029-01-02"],
+    ]})
+    preview = call("preview", mixed)
+    assert preview["created"] == 3 and "B / VX" in preview["changes"][1][2]
+    assert apply(mixed)["changes"] == preview["changes"]
+    assert apply(mixed)["unchanged"] == 3
+    assert {m["code"] for m in call("search?q=D03")["matches"]} == {"F-101"}
+    assert len(call("calendar?year=2029")["nodes"]) == 2
+    with app.connect() as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
     admin.addheaders = [("X-Team-Org-Path", "ess/mo")]
     assert not call("calendar")["nodes"]
     isolated = call(window)
     assert not isolated["trunks"] and not isolated["nodes"] and not isolated["previous"] and not isolated["next"]
+    assert not call("calendar?year=2028")["feature_plans"]
+    call("trace?id="+str(features[0]["route"]), expected=404)
     call("branches?id="+str(b["id"]), expected=404)
     call(trace, expected=404)
     call(path+"actual", expected=404)
@@ -147,10 +252,21 @@ def main():
                           TEAM_LOOP_BACKUP_DIR=str(Path(directory)/"backups"), TEAM_LOOP_ENV="gray")
         sys.path.insert(0, str(ROOT))
         import server as app
+        # Legacy route schema. An upgrade should append the new time exactly once.
+        with app.connect() as db:
+            db.execute("""CREATE TABLE rel_route (
+                id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id),
+                revision INTEGER NOT NULL REFERENCES rel_revision(id),
+                target INTEGER NOT NULL REFERENCES rel_node(id), plan TEXT, merged TEXT,
+                planned INTEGER NOT NULL DEFAULT 1, confirmed INTEGER NOT NULL DEFAULT 0,
+                UNIQUE(org,revision,target))""")
         app.init_db()
+        app.init_db()
+        with app.connect() as db:
+            assert [r[1] for r in db.execute("PRAGMA table_info(rel_route)")].count("feature_test_plan") == 1
         server, thread = start_server(app.Handler)
         try:
-            exercise(f"http://127.0.0.1:{server.server_port}")
+            exercise(f"http://127.0.0.1:{server.server_port}", app)
         finally:
             server.shutdown()
             server.server_close()

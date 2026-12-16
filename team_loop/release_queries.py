@@ -6,8 +6,8 @@ from .release_import import methods
 
 # A rescheduled transfer stays at its planned date even when a package already exists.
 DATE = "coalesce(n.test_plan,n.tested,n.packed,n.pack_plan)"
-JOIN = """ FROM rel_route r JOIN rel_revision v ON v.id=r.revision
-           JOIN rel_feature f ON f.id=v.feature JOIN rel_node n ON n.id=r.target """
+JOIN = """ FROM rel_route r JOIN rel_revision v ON v.id=r.revision AND v.org=r.org
+           JOIN rel_feature f ON f.id=v.feature AND f.org=r.org JOIN rel_node n ON n.id=r.target AND n.org=r.org """
 SCOPE = {"plan": "r.planned=1", "actual": "r.confirmed=1", "missing": "r.planned=1 AND r.confirmed=0"}
 
 
@@ -15,6 +15,7 @@ def calendar(db, org, query):
     result = dict(methods=methods(db, org))
     params = {"org": org}
     where = "n.org=:org"
+    feature_where = "r.org=:org AND r.feature_test_plan IS NOT NULL"
     if "from" in query or "to" in query:
         try:
             start, end = (date.fromisoformat(query[k]) for k in ("from", "to"))
@@ -28,25 +29,40 @@ def calendar(db, org, query):
         if query.get("trunk"):
             params["trunk"] = query["trunk"]
             where += " AND n.trunk=:trunk"
+            feature_where += " AND n.trunk=:trunk"
         # An empty period still has useful navigation, even across a long gap.
         for key, sign, bound, order in (("previous", "<", "start", "DESC"), ("next", ">", "end", "ASC")):
             row = db.execute(f"""SELECT {DATE} FROM rel_node n WHERE {where}
                 AND {DATE}{sign}:{bound} ORDER BY {DATE} {order} LIMIT 1""", params).fetchone()
-            result[key] = row[0][:10] if row else None
+            feature = db.execute("SELECT r.feature_test_plan"+JOIN+f""" WHERE {feature_where}
+                AND r.feature_test_plan{sign}:{bound} ORDER BY r.feature_test_plan {order} LIMIT 1""", params).fetchone()
+            candidates = [item[0][:10] for item in (row, feature) if item]
+            result[key] = (max if key == "previous" else min)(candidates, default=None)
         where += f" AND {DATE} BETWEEN :start AND :end"
+        feature_where += " AND r.feature_test_plan BETWEEN :start AND :end"
     else:
         # Keep the original year API for existing integrations.
         years = [r[0] for r in db.execute(f"""SELECT DISTINCT substr({DATE},1,4) AS y
-            FROM rel_node n WHERE org=? ORDER BY y DESC""", (org,))]
+            FROM rel_node n WHERE org=? UNION SELECT substr(feature_test_plan,1,4) FROM rel_route
+            WHERE org=? AND feature_test_plan IS NOT NULL ORDER BY y DESC""", (org, org))]
         params["year"] = query.get("year") or (years[0] if years else "")
         result.update(years=years, year=params["year"])
         where += f" AND substr({DATE},1,4)=:year"
+        feature_where += " AND substr(r.feature_test_plan,1,4)=:year"
+    result["feature_plans"] = rows_to_list(db.execute("""SELECT r.id AS route,r.target,
+        r.feature_test_plan AS stamp,v.code AS version,f.id AS feature,f.branch,n.trunk,
+        n.version AS main_version,n.test_plan AS main_test_plan""" + JOIN +
+        f" WHERE {feature_where} ORDER BY r.feature_test_plan,n.trunk,v.code,r.id", params))
     result["nodes"] = rows_to_list(db.execute(f"""SELECT n.*, {DATE} AS stamp, t.name AS model,
-        (SELECT count(*) FROM rel_feature f WHERE f.org=n.org AND f.origin=n.id) AS branches,
+        (SELECT count(*) FROM rel_feature f WHERE f.org=n.org AND f.origin=n.id)
+        + count(DISTINCT CASE WHEN r.feature_test_plan IS NOT NULL AND origin.origin<>n.id
+                              THEN origin.id END) AS branches,
         count(CASE WHEN r.planned=1 THEN 1 END) AS planned, coalesce(sum(r.confirmed),0) AS actual,
         count(CASE WHEN r.planned=1 AND r.confirmed=0 THEN 1 END) AS missing
         FROM rel_node n JOIN rel_trunk t ON t.org=n.org AND t.code=n.trunk
         LEFT JOIN rel_route r ON r.org=n.org AND r.target=n.id
+        LEFT JOIN rel_revision v ON v.org=r.org AND v.id=r.revision
+        LEFT JOIN rel_feature origin ON origin.org=v.org AND origin.id=v.feature
         WHERE {where} GROUP BY n.id ORDER BY stamp,n.trunk,n.code""", params))
     return result
 
@@ -55,8 +71,14 @@ def branches(db, org, query):
     origin = query.get("id")
     if not db.execute("SELECT id FROM rel_node WHERE org=? AND id=?", (org, origin)).fetchone():
         raise AppError(404, "未找到该版本")
-    return dict(branches=rows_to_list(db.execute("""SELECT id, code, name, branch FROM rel_feature
-        WHERE org=? AND origin=? ORDER BY branch,code""", (org, origin))))
+    return dict(branches=rows_to_list(db.execute("""WITH scheduled AS (
+        SELECT v.feature,r.id AS route,v.code AS revision,r.feature_test_plan
+        FROM rel_route r JOIN rel_revision v ON v.id=r.revision AND v.org=r.org
+        WHERE r.org=:org AND r.target=:id AND r.feature_test_plan IS NOT NULL)
+        SELECT f.id,f.code,f.name,f.branch,s.route,s.revision,s.feature_test_plan
+        FROM rel_feature f LEFT JOIN scheduled s ON s.feature=f.id
+        WHERE f.org=:org AND (f.origin=:id OR s.route IS NOT NULL)
+        ORDER BY f.branch,f.code,s.feature_test_plan""", {"org": org, "id": origin})))
 
 
 def package(db, org, query):
@@ -134,7 +156,7 @@ def search(db, org, query):
         AND NOT EXISTS (SELECT 1 FROM rel_route r WHERE r.org=f.org AND r.revision=v.id)
         ORDER BY f.code=? DESC,stamp DESC LIMIT 12""", (org, term, term))))
     result.extend(rows_to_list(db.execute(f"""SELECT r.id AS route,r.target AS node, n.trunk,n.version,
-        {DATE} AS stamp, f.code, f.name, v.code AS rev,t.number,t.source""" + JOIN +
+        {DATE} AS stamp, f.code, f.name, v.code AS rev,r.feature_test_plan,t.number,t.source""" + JOIN +
         """ LEFT JOIN rel_link l ON l.org=r.org AND l.route=r.id
         LEFT JOIN rel_ticket t ON t.id=l.ticket AND instr(lower(t.number),lower(?))
         WHERE r.org=? AND (t.id IS NOT NULL OR instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?)))

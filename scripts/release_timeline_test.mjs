@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { layout, period, shiftDay, timeline } from "../static/release-timeline.js";
+import { layout, period, shiftDay, timeline, withFeaturePlans } from "../static/release-timeline.js";
 
 const today = "2027-01-01";
 const range = period(today, 84);
@@ -41,6 +41,23 @@ assert.ok(p(2).lane.y < graph.mid && p(3).lane.y > graph.mid);
 assert.ok(graph.dayX("2026-12-31") > p(1).x && graph.dayX("2026-12-31") < p(2).x);
 assert.ok(graph.dayX("2027-01-02") > p(4).x);
 assert.equal(graph.width,1630);
+
+const feature = {route:2, feature:5, target:2, trunk:"A", main_version:"V2", branch:"<feature>",
+  version:'F-"1"', stamp:"2027-01-01 08:00"};
+const paired = withFeaturePlans({...data, feature_plans:[feature, {...feature,route:4,target:4,stamp:"2027-01-02 09:00"}]});
+assert.equal(paired.trunks.length,data.trunks.length+1);
+assert.equal(paired.nodes.length,data.nodes.length+2);
+const mixed = layout(paired,range,1630);
+const f = mixed.events.find(row=>row.n.id===-2);
+assert.equal(f.x,p(2).x);
+assert.notEqual(f.lane.y,mixed.events.find(row=>row.n.id===2).lane.y);
+assert.equal(f.lane,mixed.events.find(row=>row.n.id===-4).lane);
+const featureOnly = withFeaturePlans({...data,nodes:[],feature_plans:[feature]});
+const featureHtml = timeline(featureOnly,-2,range,today,e);
+assert.match(featureHtml,/data-node="-2" aria-pressed="true"/);
+assert.match(featureHtml,/特性 · &lt;feature>/);
+assert.match(featureHtml,/关联 A \/ V2/);
+assert.doesNotMatch(featureHtml,/data-node="2"|<feature>|undefined|NaN/);
 
 const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
 const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>

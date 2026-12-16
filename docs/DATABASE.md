@@ -215,9 +215,11 @@ python scripts\db_snapshot.py `
 
 ## 版本管理
 
-转测排期复用 `rel_node.test_plan`。首次导入按分支和版本号建立节点，以后只更新预计时间。旧记录的编码及实际时间保留。初始化幂等创建分支版本、排期日期和特性来源索引，已有同名版本也能升级。排期查询依次取 `test_plan`、`tested`、`packed`、`pack_plan` 中第一项非空时间。
+主干转测时间保存在 `rel_node.test_plan`，特性转测时间保存在 `rel_route.feature_test_plan`。同一特性版本可对应不同目标包，各自独立排期。旧关联升级后该字段留空，保留原有计划合入、实际合入和随包结果。主干排期查询依次取 `test_plan`、`tested`、`packed`、`pack_plan` 中第一项非空时间。特性排期按自己的日期筛选。
 
-启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点；`rel_feature.origin` 指向来源；`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证/交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。`rel_version` 是并发写入的团队修订号，不是整机版本号。恢复时使用完整数据库，不能只恢复部分关系表。
+启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表和索引，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点。`rel_feature.origin` 指向来源，新排期中首次创建的特性以首次关联的主干节点为起点。`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证和交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。
+
+`rel_version` 保存并发写入所需的团队修订号。版本接口在开始业务事务前检查版本表和特性转测字段，缺失时加写锁补建。重建修订号表时为已有版本数据的团队生成新修订号，旧预览需重新提交。补建表结构无法找回丢失的业务数据，恢复时仍应使用完整备份。
 
 ## 四张地图与恢复
 

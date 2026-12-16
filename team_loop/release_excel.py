@@ -8,7 +8,8 @@ from xml.etree import ElementTree as ET
 from .common import AppError
 
 PLAN = "预计转测版本"
-PLAN_FIELDS = "版本分支 预计转测版本 预计转测时间"
+PLAN_FIELDS = "主干分支版本号 主干转测时间 特性分支版本号 特性转测时间"
+LEGACY_PLAN_FIELDS = "版本分支 预计转测版本 预计转测时间"
 DETAILS = {
     "整机主干": "主干编码 主干名称",
     "整机版本节点": "主干编码 节点编码 版本号 计划出包 实际出包 计划转测 实际转测 状态",
@@ -25,11 +26,11 @@ PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 MAX_ROWS = 30000
 
 
-def workbook(data=None):
+def workbook(data=None, *, legacy_plan=False):
     data = data or {}
     if PLAN in data and data.keys() & DETAILS.keys():
         raise ValueError("预计转测版本与旧版明细请分开导出")
-    layout = DETAILS if data.keys() & DETAILS.keys() else {PLAN: PLAN_FIELDS}
+    layout = DETAILS if data.keys() & DETAILS.keys() else {PLAN: LEGACY_PLAN_FIELDS if legacy_plan else PLAN_FIELDS}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         def emit(name, element):
@@ -122,6 +123,15 @@ def read_workbook(raw):
                             raise AppError(400, f"{name} 第 {line} 行 · {field}：请粘贴值，不支持公式或错误单元格")
                         if value.strip():
                             cells[col] = value.strip()
+                    if idx == 1 and name == PLAN:
+                        # Older three-column files remain readable. Identical time
+                        # captions from hand-built sheets are disambiguated by position.
+                        if [cells.get(c) for c in "ABC"] == LEGACY_PLAN_FIELDS.split():
+                            fields = LEGACY_PLAN_FIELDS.split()
+                        else:
+                            for col, prefix in (("B", "主干"), ("D", "特性")):
+                                if cells.get(col) in ("转测时间", prefix+"分支转测时间"):
+                                    cells[col] = prefix+"转测时间"
                     if any(len(c)!=1 or not "A" <= c < chr(65+len(fields)) for c in cells):
                         raise AppError(400, f"{name} 第 {line} 行：包含模板外字段")
                     values = [cells.get(chr(65+j), "") for j in range(len(fields))]

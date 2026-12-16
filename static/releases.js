@@ -1,4 +1,4 @@
-import { today, shiftDay, period, timeline, bindTimeline } from "./release-timeline.js";
+import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans } from "./release-timeline.js";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
@@ -12,6 +12,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   const options = (values, selected) => values.map(v =>
     `<option ${v === selected ? "selected" : ""}>${e(v)}</option>`).join("");
   const label = n => `${e(n.trunk)} · ${e(n.version)}`;
+  const featureLabel = f => f.code===f.name ? e(f.code) : `${e(f.code)} · ${e(f.name)}`;
   const badge = r => r.confirmed ? '<span class="rl-tag done">已随包</span>'
     : r.merged ? '<span class="rl-tag wait">已合入 · 未随包</span>' : '<span class="rl-tag">待合入</span>';
   const defaultDays = 84;
@@ -136,14 +137,16 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       throw err;
     }
     if (!alive(id)) return;
-    calendar = {...data, range, position:requested};
+    calendar = {...withFeaturePlans(data), range, position:requested};
     const codes = data.trunks.map(t=>t.code);
     $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+options(codes,trunk);
-    $(".rl-count").textContent = `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
+    $(".rl-count").textContent = data.feature_plans?.length
+      ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
+      : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
     const anchor = Date.parse(center);
     const keep = preferred ?? (target && !edge ? null : node?.id);
     let selected = null, nearest = Infinity;
-    for (const n of data.nodes) {
+    for (const n of calendar.nodes) {
       if (n.id === keep) { selected = n; break; }
       const distance = Math.abs(Date.parse(n.stamp.slice(0,10))-anchor);
       if (distance < nearest || (distance === nearest && n.planned > selected.planned)) {
@@ -170,7 +173,9 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       if (!alive(g) || !btn.isConnected) return;
       if (data.serial !== calendar.serial) return load();
       show(label(origin)+" · 特性分支", `<div class="rl-twigs">${data.branches.map(f =>
-        `<button data-feature-id="${f.id}"><b>${e(f.branch)}</b><small>${e(f.code)} · ${e(f.name)}</small></button>`).join("")}</div>`);
+        `<button ${f.route ? `data-trace="${f.route}"` : `data-feature-id="${f.id}"`}>
+          <b>${e(f.branch)}</b><small>${f.feature_test_plan ?
+            (f.branch===f.revision ? "" : e(f.revision)+" · ")+"转测 "+e(f.feature_test_plan) : featureLabel(f)}</small></button>`).join("")}</div>`);
     } finally { btn.disabled = false; }
   }
 
@@ -179,7 +184,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const tested = n.tested ? `<span>实际转测 ${e(n.tested)}</span>` : "";
     const packPlan = n.pack_plan ? `<span>计划出包 ${e(n.pack_plan)}</span>` : "";
     const packed = n.packed ? `<span>实际出包 ${e(n.packed)}</span>` : "";
-    return `<div class="rl-date">${planned}${tested}${packPlan}${packed}</div>`;
+    const dates = planned+tested+packPlan+packed;
+    return dates ? `<div class="rl-date">${dates}</div>` : "";
   }
 
   async function selectNode(next, retain = false) {
@@ -187,6 +193,15 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!retain) { scope = "plan"; sub = ""; page = 1; }
     $('.rl-node[aria-pressed="true"]')?.setAttribute("aria-pressed","false");
     $(`[data-node="${node.id}"]`).setAttribute("aria-pressed","true");
+    if (node.route) {
+      pageSeq++;
+      $(".rl-detail").innerHTML = `<div class="rl-summary">
+        <h2>特性分支 · ${e(node.version)}</h2>${schedule(node)}
+        <button data-jump="${node.target}" data-stamp="${node.main_test_plan.slice(0,10)}">
+          关联主干 · ${e(node.trunk)} / ${e(node.main_version)}　${e(node.main_test_plan)}</button>
+        <button class="rl-primary" data-trace="${node.route}">查看关联</button></div>`;
+      return;
+    }
     $(".rl-detail").innerHTML = `<div class="rl-summary">
       <h2>${label(node)} <small>${node.code===node.version?"":e(node.code)+" · "}${e(node.status || (node.tested ? "已转测" : node.packed ? "已出包" : "计划中"))}</small></h2>
       ${schedule(node)}</div><div class="rl-list"></div>`;
@@ -211,8 +226,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       ${Object.entries(scopes).map(([k,v]) => `<button data-scope="${k}" aria-pressed="${scope === k}">${v} <b>${selected[k]}</b></button>`).join("")}
       <small>SR ${counts.sr}　问题单 ${counts.issues}</small></div>
       <table><thead><tr><th>特性 / 子系统版本</th><th>子系统</th><th>来源</th><th>计划 / 实际合入</th><th>随包状态</th><th>SR</th><th>问题单</th></tr></thead>
-      <tbody>${items.map(r => `<tr data-row="${r.id}"><td><button class="rl-link" data-trace="${r.id}">${e(r.code)} · ${e(r.name)}</button>
-      <small>${e(r.rev)}</small></td><td>${e(r.subsystem)}</td><td>${e(r.source)} · ${e(r.origin_version)}</td>
+      <tbody>${items.map(r => `<tr data-row="${r.id}"><td><button class="rl-link" data-trace="${r.id}">${featureLabel(r)}</button>
+      ${r.rev===r.code?"":`<small>${e(r.rev)}</small>`}${r.feature_test_plan?`<small>特性转测 ${e(r.feature_test_plan)}</small>`:""}</td><td>${e(r.subsystem)}</td><td>${e(r.source)} · ${e(r.origin_version)}</td>
       <td><small>${date(r.plan)}</small>${date(r.merged)}</td><td>${badge(r)}</td><td>${r.sr}</td><td>${r.issues}</td></tr>`).join("")}</tbody></table>
       ${items.length ? "" : '<div class="rl-empty">当前范围暂无特性</div>'}
       <footer class="rl-row"><small>共 ${total} 条交付记录</small><button data-page-no="${page-1}" ${page===1?"disabled":""}>上一页</button>
@@ -254,10 +269,12 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     traceId = id;
     const {feature:f, revisions, targets, links, related} = data;
     const r = targets.find(x => x.id === id);
-    const title = `${e(f.code)} · ${e(f.name)}`;
+    const title = featureLabel(f);
+    const fromPlan = f.subsystem === "特性分支" && f.code === f.branch;
     const graph = `<small>${e(f.subsystem)} / ${e(f.branch)}</small>
-      <div class="rl-tree"><button data-jump="${f.origin}" data-stamp="${f.stamp.slice(0,10)}"><small>拉出节点</small>${label(f)}<small>${e(f.source)}</small></button>
-        <div class="rl-revs"><small>子系统节点</small>${revisions.map(v => `<b class="${v === (r?.rev || pending) ? "on" : ""}">${e(v)}</b>`).join("")}</div>
+      <div class="rl-tree"><button data-jump="${f.origin}" data-stamp="${f.stamp.slice(0,10)}">
+        <small>${fromPlan ? "首次关联主干" : "拉出节点"}</small>${label(f)}${f.source===f.version ? "" : `<small>${e(f.source)}</small>`}</button>
+        <div class="rl-revs"><small>${fromPlan ? "特性版本" : "子系统节点"}</small>${revisions.map(v => `<b class="${v === (r?.rev || pending) ? "on" : ""}">${e(v)}</b>`).join("")}</div>
         <div>${targets.map(t => `<button data-trace="${t.id}" class="${t.merged ? "merged" : ""}" aria-pressed="${id === t.id}">
           ${e(t.rev)} → ${label(t)} ${badge(t)}</button>`).join("") || "暂无目标包"}</div></div>`;
     if (feature && !pending && targets.length) return trace(targets[0].id);
@@ -265,9 +282,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const sr = links.filter(x => x.kind === "sr");
     const issues = links.filter(x => x.kind === "issue");
     show(title, graph+`
-      <div class="rl-row"><h3>${label(r)} · ${e(r.code)}</h3>
+      <div class="rl-row"><h3>${label(r)}${r.code===r.version ? "" : " · "+e(r.code)}</h3>
         <button data-jump="${r.target}" data-stamp="${r.stamp.slice(0,10)}">查看整机包</button></div>
-      <div class="rl-date"><b>合入</b><span>计划 ${e(r.plan || "待定")}</span><strong>实际 ${e(r.merged || "待定")}</strong></div>${schedule(r)}
+      ${r.feature_test_plan ? `<div class="rl-date"><b>特性转测</b>${e(r.feature_test_plan)}<b>主干转测</b>${e(r.test_plan || "待定")}</div>` : ""}
+      <div class="rl-date"><b>合入</b><span>计划 ${e(r.plan || "待定")}</span><strong>实际 ${e(r.merged || "待定")}</strong></div>${schedule(r.feature_test_plan ? {...r,test_plan:null} : r)}
       ${editable() ? `<details><summary>更新合入与随包</summary><form data-op="route" data-id="${id}">
         <div class="rl-wrap"><label>计划合入<input type="datetime-local" name="plan" value="${e(r.plan || "")}"></label>
         <label>实际合入<input type="datetime-local" name="merged" value="${e(r.merged || "")}"></label></div>
@@ -288,8 +306,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const { matches } = await api(base+"search?"+query({q:term}));
     if (!alive(g) || request !== searchSeq) return;
     $(".rl-results").innerHTML = matches.map(m => `<button data-jump="${m.node}" data-stamp="${m.stamp.slice(0,10)}" data-open="${m.route || ""}" data-feature="${m.feature || ""}" data-rev="${e(m.rev || "")}">
-      <b>${m.number ? e(m.number)+" · " : ""}${e(m.code)} ${e(m.name || "")}</b>
-      <small>${e(m.rev || "")}　${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp.slice(0,10))}</small></button>`).join("")
+      <b>${m.number ? e(m.number)+" · " : ""}${m.name ? featureLabel(m) : e(m.code)}</b>
+      <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp.slice(0,10))}</small></button>`).join("")
       || "<small>未找到对应版本或关联记录</small>";
   }
 
@@ -372,9 +390,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       <form data-op="strategy"><label>新增策略<input name="name" maxlength="32" required></label>
       <button class="rl-primary">添加策略</button></form>`);
     if ("download" in d) return download(d.download);
-    if ("import" in d) return show("导入 Excel",`<p>每行填写版本分支、预计转测版本和预计转测时间。</p>
+    if ("import" in d) return show("导入 Excel",`<p>每行填写主干分支版本号、主干转测时间、特性分支版本号和特性转测时间。</p>
+      <p>同一行自动关联。一个主干有多个特性时分行填写，主干版本和时间保持一致。只排主干时后两列留空。</p>
       <p>相同分支和版本再次导入时只更新预计时间。</p>
-      <small>支持 .xlsx，最大 8 MB。旧版六表仍可导入。</small>
+      <small>支持 .xlsx，最大 8 MB。兼容旧版三列排期表和六表明细。</small>
       <div class="rl-wrap"><button data-download="0">下载模板</button><button data-download="1">下载转测示例</button>
       <input type="file" accept=".xlsx" hidden><button class="rl-primary" data-choose>选择文件并预览</button></div>`);
     if ("choose" in d) return $('input[type="file"]').click();

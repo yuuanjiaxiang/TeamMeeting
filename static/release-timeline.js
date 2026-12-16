@@ -22,21 +22,35 @@ const branchIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stro
   <circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="6" cy="6" r="2.6"/>
   <path d="M6 8.5v7M18 8.5c0 6.5-9 1-12 7"/></svg>`;
 
+// Calendar nodes keep their positive package IDs. Negative IDs only identify
+// feature deliveries in the view and must never be sent to the package API.
+export function withFeaturePlans(data) {
+  if (!data.feature_plans?.length) return data;
+  const lanes = new Map();
+  const features = data.feature_plans.map(plan => {
+    lanes.set(plan.feature,{code:-plan.feature, name:plan.branch, feature:true});
+    return {...plan, id:-plan.route, lane:-plan.feature, test_plan:plan.stamp};
+  });
+  return {...data, trunks:[...data.trunks,...lanes.values()], nodes:[...data.nodes,...features]};
+}
+
 // Preserve the calendar spacing, expanding only crowded dates. Parallel releases
 // on a day share the first slot. Subsequent builds of one product need their own.
 export function layout(data, range, width) {
   const active = new Set(), dates = new Map();
   for (const n of data.nodes) {
     const day = n.stamp.slice(0,10);
-    active.add(n.trunk);
+    const lane = n.lane ?? n.trunk;
+    active.add(lane);
     if (!dates.has(day)) dates.set(day,new Map());
     const group = dates.get(day);
-    if (!group.has(n.trunk)) group.set(n.trunk,[]);
-    group.get(n.trunk).push(n);
+    if (!group.has(lane)) group.set(lane,[]);
+    group.get(lane).push(n);
   }
   const trunks = data.trunks.filter(t => active.has(t.code));
-  const main = trunks.length === 1 ? trunks[0] :
-    trunks.find(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
+  const primary = trunks.filter(t=>!t.feature);
+  const main = primary.length === 1 ? primary[0] :
+    primary.find(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
   const others = trunks.filter(t => t !== main);
   const features = data.nodes.some(n => n.branches);
   const pitch = features ? 110 : 98;
@@ -76,7 +90,7 @@ export function layout(data, range, width) {
     column.last = x+(count-1)*gap;
     for (const builds of groups) {
       builds.sort((a,b) => a.stamp.localeCompare(b.stamp) || a.id-b.id);
-      builds.forEach((n,i) => events.push({n, x:x+i*gap, lane:lanes.get(n.trunk)}));
+      builds.forEach((n,i) => events.push({n, x:x+i*gap, lane:lanes.get(n.lane ?? n.trunk)}));
     }
     next = x + count*gap;
     slots -= count;
@@ -120,7 +134,8 @@ function version({n, x, lane}, selected, e) {
   const status = n.status || (n.tested ? "已转测" : n.packed ? "已出包" : "计划中");
   const when = n.test_plan ? "预计转测" : n.tested ? "实际转测" : n.packed ? "实际出包" : "计划出包";
   const count = n.planned || n.actual ? ` · 随包 ${n.actual} / 计划 ${n.planned}` : "";
-  const hint = `${n.trunk} · ${n.version} · ${when} ${n.stamp} · ${status}${count}`;
+  const hint = n.route ? `特性 ${n.version} · 预计转测 ${n.stamp} · 关联 ${n.trunk} / ${n.main_version}`
+    : `${n.trunk} · ${n.version} · ${when} ${n.stamp} · ${status}${count}`;
   return `<div class="rl-leaf" style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
     <button class="rl-node" data-node="${n.id}" aria-pressed="${n.id === selected}"
       title="${e(hint)}" aria-label="${e(hint)}">
@@ -140,9 +155,9 @@ export function timeline(data, selected, range, now, e, width=1200) {
   }
   const graph = layout(data,range,width);
   const {mid, lanes, days, events, main} = graph;
-  const badges = [...lanes.values()].map(({code,name,color,y}) => {
-    const title = name && code!==name ? code+" · "+name : code;
-    return `<div class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(title)}">${branchIcon}<b>${e(title)}</b></div>`;
+  const badges = [...lanes.values()].map(({code,name,color,y,feature}) => {
+    const title = feature ? "特性 · "+name : name && code!==name ? code+" · "+name : code;
+    return `<div class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(title)}">${branchIcon}<b>${e(feature ? name : title)}</b></div>`;
   });
   // Independent product branches share a time axis. Do not infer a parent or a merge.
   const dates = main ? "" : days.map(({day,x}) =>

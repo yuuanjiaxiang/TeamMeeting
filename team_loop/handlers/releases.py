@@ -10,6 +10,7 @@ from ..database import write_audit
 from ..release_excel import read_workbook, workbook, ROUTES
 from ..release_example import plan_example
 from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods
+from ..release_schema import ensure_release_schema
 
 READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace,
          "search": queries.search, "branches": queries.branches}
@@ -108,6 +109,7 @@ class ReleaseHandlerMixin:
                 digest = hashlib.sha256(json.dumps(sheets, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
         with connect() as db:
+            ensure_release_schema(db)
             db.execute("BEGIN IMMEDIATE" if editing or op == "apply" else "BEGIN")
             unit = self.organization_context(db, user)["selected"]
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")

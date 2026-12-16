@@ -6,11 +6,15 @@ from .release_excel import PLAN, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES
 
 def plan_example():
     today = date.today()
-    return {PLAN: [[branch, f"V{index}.0", f"{today + timedelta(days=offset)} {hour}:00"]
-                   for branch, hour, offsets in (("主线", "09", [-56, -21, 7, 28, 63]),
-                                                 ("行业版", "10", [-21, 7, 28]),
-                                                 ("轻量版", "14", [-7, 7, 28]))
-                   for index, offset in enumerate(offsets, 1)]}
+    def stamp(offset, hour):
+        return f"{today + timedelta(days=offset)} {hour}:00"
+
+    return {PLAN: [
+        ["V1.0", stamp(-14, "09"), "V1.0-F01", stamp(-18, "10")],
+        ["V1.1", stamp(7, "09"), "V1.1-F01", stamp(-2, "14")],
+        ["V1.1", stamp(7, "09"), "V1.1-F02", stamp(3, "10")],
+        ["V1.2", stamp(28, "09"), "", ""],
+    ]}
 
 
 def example(year=2026, scale=False):
