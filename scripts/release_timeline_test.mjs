@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { period, shiftDay, timeline } from "../static/release-timeline.js";
+import { layout, period, shiftDay, timeline } from "../static/release-timeline.js";
 
 const today = "2027-01-01";
 const range = period(today, 84);
@@ -21,17 +21,43 @@ const data = {
   ]
 };
 const html = timeline(data,3,range,today,e);
-assert.equal(html.match(/<path /g).length,2);
+assert.equal(html.match(/class="rl-branch"/g).length,2);
+assert.equal(html.match(/stroke="url\(#rl-curve-/g).length,2);
 assert.equal(html.match(/data-node=/g).length,4);
-assert.equal(html.match(/<time /g).length,2);
+assert.equal(html.match(/class="rl-day"/g).length,2);
+assert.equal(html.match(/class="rl-day rl-now"/g).length,1);
 assert.match(html,/data-node="3" aria-pressed="true"/);
 assert.match(html,/data-branches="1"/);
 assert.match(html,/&lt;主线/);
 assert.doesNotMatch(html,/<tag>|无排期|<table|月份|undefined|NaN/);
-assert.ok(html.indexOf("2026-12-29")<html.indexOf("2027-01-01"));
+assert.ok(html.indexOf('data-node="1"')<html.indexOf('data-node="2"'));
 assert.ok(html.indexOf('data-node="2"')<html.indexOf('data-node="4"'));
+const graph = layout({...data,nodes:[...data.nodes].reverse()},range,1630);
+const p = id => graph.events.find(entry=>entry.n.id===id);
+assert.ok(p(1).x < p(2).x && p(2).x < p(4).x);
+assert.equal(p(2).x,p(3).x);
+assert.equal(p(2).x,graph.dayX(today));
+assert.ok(p(2).lane.y < graph.mid && p(3).lane.y > graph.mid);
+assert.ok(graph.dayX("2026-12-31") > p(1).x && graph.dayX("2026-12-31") < p(2).x);
+assert.ok(graph.dayX("2027-01-02") > p(4).x);
+assert.equal(graph.width,1630);
+
+const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
+const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>
+  record(i*22+j,code,shiftDay(today,3*j-30)+" 09:00")));
+const dense = layout({trunks,nodes},range,760);
+assert.equal(dense.main.code,"主线");
+assert.equal(dense.lanes.get("主线").y,dense.mid);
+assert.ok(dense.width>760);
+for (const [i,entry] of dense.events.entries()) {
+  assert.equal(entry.x,dense.days[Math.floor(i/3)].x);
+  if (i>=3) assert.ok(entry.x-dense.events[i-3].x>=140);
+}
+const one = timeline({trunks,nodes:nodes.slice(0,1)},0,range,"2028-01-01",e,760);
+assert.doesNotMatch(one,/rl-now|rl-curve-|NaN|undefined/);
+assert.match(one,/data-node="0" aria-pressed="true"/);
 const gap = timeline({nodes:[],previous:"2026-11-19",next:"2027-02-12"},null,range,today,e);
 assert.match(gap,/data-locate="2026-11-19"/);
 assert.match(gap,/data-locate="2027-02-12"/);
 assert.doesNotMatch(gap,/data-node=/);
-console.log("PASS release timeline: date windows, ordering, branches, same-day plans, escaping and empty periods");
+console.log("PASS horizontal release graph: dates, branches, same-day alignment, dense plans, escaping and gaps");

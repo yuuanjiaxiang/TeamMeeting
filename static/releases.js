@@ -15,13 +15,15 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   const badge = r => r.confirmed ? '<span class="rl-tag done">已随包</span>'
     : r.merged ? '<span class="rl-tag wait">已合入 · 未随包</span>' : '<span class="rl-tag">待合入</span>';
   const defaultDays = 84;
-  let center, days = defaultDays;
+  let center, unbindTimeline, days = defaultDays;
   let team, calendar, node, trunk = "", scope, sub, page, traceId, preview, timer;
   let generation = 0, pageSeq = 0, traceSeq = 0, searchSeq = 0;
   const alive = id => generation === id && team && team === context();
 
   function leave() {
     generation++;
+    unbindTimeline?.();
+    unbindTimeline = null;
     clearTimeout(timer);
     days = defaultDays;
     center = team = calendar = node = traceId = preview = null;
@@ -53,6 +55,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
 
   function shell() {
+    unbindTimeline?.();
     root.innerHTML = `<section class="rl-panel">
       <header class="rl-bar"><h2>转测排期</h2>
         <select aria-label="版本分支" data-trunk><option value="">全部分支</option></select>
@@ -66,19 +69,36 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
         <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
-        <small class="rl-count"></small><small class="rl-hint">左右滑动切换时段</small>
+        <small class="rl-count"></small><small class="rl-hint">左右拖动查看前后版本</small>
       </div>
-      <div class="rl-view" role="region" tabindex="0" aria-label="版本分支树，按左右方向键切换时段"></div>
+      <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
       </section><section class="rl-detail"></section><dialog></dialog>`;
     $("dialog").addEventListener("cancel", ev => { ev.preventDefault(); close(); });
-    bindTimeline($(".rl-view"), step => move(step).catch(error));
+    unbindTimeline = bindTimeline($(".rl-view"), delta => {
+      if (calendar && team === context()) load(shiftDay(center,delta),null,Math.sign(delta)).catch(error);
+    }, () => { if (calendar && node) draw(node.id); });
   }
 
-  function move(direction) {
-    return load(shiftDay(center, direction*days));
+  function draw(selected, edge=0) {
+    const view = $(".rl-view");
+    const {range, trunks} = calendar;
+    view.dataset.days = calendar.position.days;
+    const focus = view.contains(document.activeElement) ? document.activeElement.dataset.node : null;
+    view.innerHTML = trunks.length ? timeline(calendar, selected, range, today(), e, view.clientWidth)
+      : `<div class="rl-empty">本团队暂无转测计划
+        ${canImport() ? '<button data-download="1">下载转测示例</button>' : ""}</div>`;
+    const item = view.querySelector('.rl-node[aria-pressed="true"]')?.parentElement;
+    if (!item) return;
+    const pos = item.getBoundingClientRect(), box = view.getBoundingClientRect();
+    if (edge) view.scrollLeft = edge>0 ? view.scrollWidth : 0;
+    else {
+      view.scrollTop += pos.top-box.top-view.clientHeight/2;
+      view.scrollLeft += pos.left-box.left-(view.clientWidth+$(".rl-names").offsetWidth)/2;
+    }
+    if (focus) (view.querySelector(`[data-node="${focus}"]`) || view).focus({preventScroll:true});
   }
 
-  async function load(target, preferred = null) {
+  async function load(target, preferred = null, edge=0) {
     if (team !== context()) leave();
     team = context();
     if (!team) return;
@@ -95,7 +115,6 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     center = target || center || now;
     const range = period(center, days);
     const requested = {center, days, trunk};
-    const previous = calendar?.position.center;
     view.setAttribute("aria-busy","true");
     if (!calendar) view.innerHTML = '<div class="rl-empty">正在读取版本排期…</div>';
     $(".rl-range").textContent = range.from+"  —  "+range.to;
@@ -106,6 +125,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     } catch (err) {
       if (!alive(id)) return;
       view.removeAttribute("aria-busy");
+      view.firstElementChild?.style.removeProperty("--drag");
       if (!calendar) view.innerHTML = '<div class="rl-empty">无法读取排期 <button data-retry>重新加载</button></div>';
       else {
         ({center,days,trunk} = calendar.position);
@@ -121,7 +141,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+options(codes,trunk);
     $(".rl-count").textContent = `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
     const anchor = Date.parse(center);
-    const keep = preferred ?? (target ? null : node?.id);
+    const keep = preferred ?? (target && !edge ? null : node?.id);
     let selected = null, nearest = Infinity;
     for (const n of data.nodes) {
       if (n.id === keep) { selected = n; break; }
@@ -132,40 +152,26 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       }
     }
     view.removeAttribute("aria-busy");
-    view.innerHTML = codes.length ? timeline(data, selected?.id, range, now, e)
-      : `<div class="rl-empty">本团队暂无转测计划
-        ${canImport() ? '<button data-download="1">下载转测示例</button>' : ""}</div>`;
-    if (previous && previous !== center && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      view.firstElementChild.animate([{opacity:.45}, {opacity:1}], {duration:160, easing:"ease-out"});
-    }
+    draw(selected?.id,edge);
     if (!selected) {
       node = null;
       $(".rl-detail").replaceChildren();
       return;
     }
-    const item = view.querySelector('.rl-node[aria-pressed="true"]');
-    const box = item.getBoundingClientRect(), frame = view.getBoundingClientRect();
-    const head = $(".rl-head").offsetHeight, rail = $(".rl-axis").offsetWidth;
-    view.scrollTop += box.top - frame.top - (frame.height+head-box.height)/2;
-    view.scrollLeft += box.left - frame.left - (frame.width+rail-box.width)/2;
     await selectNode(selected, !preferred && node?.id === selected.id);
   }
 
   async function expand(btn) {
     const g = generation;
-    const list = btn.nextElementSibling;
-    if (!list.childElementCount) {
-      btn.disabled = true;
-      try {
-        const data = await api(base+"branches?"+query({id:btn.dataset.branches}));
-        if (!alive(g) || !btn.isConnected) return;
-        if (data.serial !== calendar.serial) return load();
-        list.innerHTML = data.branches.map(f =>
-          `<button data-feature-id="${f.id}" title="${e(f.name)}"><b>${e(f.branch)}</b><small>${e(f.code)} · ${e(f.name)}</small></button>`).join("");
-      } finally { btn.disabled = false; }
-    }
-    list.hidden = !list.hidden;
-    btn.setAttribute("aria-expanded",String(!list.hidden));
+    const origin = calendar.nodes.find(n=>n.id === +btn.dataset.branches);
+    btn.disabled = true;
+    try {
+      const data = await api(base+"branches?"+query({id:origin.id}));
+      if (!alive(g) || !btn.isConnected) return;
+      if (data.serial !== calendar.serial) return load();
+      show(label(origin)+" · 特性分支", `<div class="rl-twigs">${data.branches.map(f =>
+        `<button data-feature-id="${f.id}"><b>${e(f.branch)}</b><small>${e(f.code)} · ${e(f.name)}</small></button>`).join("")}</div>`);
+    } finally { btn.disabled = false; }
   }
 
   function schedule(n) {
@@ -342,7 +348,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const d = btn.dataset;
     if ("close" in d) return close();
     if ("retry" in d) return load();
-    if (d.step) return move(+d.step);
+    if (d.step) return load(shiftDay(center,+d.step*days));
     if ("today" in d) return load(today());
     if (d.locate) return load(d.locate);
     if (d.branches) return expand(btn);
