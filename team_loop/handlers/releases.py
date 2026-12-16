@@ -8,10 +8,11 @@ from .. import release_queries as queries
 from ..common import AppError, connect, read_json
 from ..database import write_audit
 from ..release_excel import read_workbook, workbook, ROUTES
-from ..release_example import example
+from ..release_example import plan_example
 from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods
 
-READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace, "search": queries.search}
+READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace,
+         "search": queries.search, "branches": queries.branches}
 
 
 def parse_import(body):
@@ -87,7 +88,7 @@ class ReleaseHandlerMixin:
         if method == "GET" and op == "template":
             self.require_module(user, "releases", "create")
             self.require_module(user, "releases", "edit")
-            raw = workbook(example() if options.get("sample") == "1" else None)
+            raw = workbook(plan_example() if options.get("sample") == "1" else None)
             return {"file": base64.b64encode(raw).decode("ascii")}
         importing = method == "POST" and op in {"preview", "apply"}
         editing = method == "PATCH" and op in {"sr", "route", "strategy"}

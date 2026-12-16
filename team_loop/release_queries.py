@@ -1,24 +1,62 @@
-"""Bounded reads for the year matrix, packages, search and single-feature drilldown."""
+"""Team-scoped reads for the transfer timeline, packages, search and feature drilldown."""
+from datetime import date
+
 from .common import AppError, rows_to_list
 from .release_import import methods
 
-DATE = "coalesce(n.packed,n.pack_plan)"
+# A rescheduled transfer stays at its planned date even when a package already exists.
+DATE = "coalesce(n.test_plan,n.tested,n.packed,n.pack_plan)"
 JOIN = """ FROM rel_route r JOIN rel_revision v ON v.id=r.revision
            JOIN rel_feature f ON f.id=v.feature JOIN rel_node n ON n.id=r.target """
 SCOPE = {"plan": "r.planned=1", "actual": "r.confirmed=1", "missing": "r.planned=1 AND r.confirmed=0"}
 
 
 def calendar(db, org, query):
-    years = [r[0] for r in db.execute(f"""SELECT DISTINCT substr({DATE},1,4) AS y
-        FROM rel_node n WHERE org=? ORDER BY y DESC""", (org,))]
-    year = query.get("year") or (years[0] if years else "")
-    nodes = rows_to_list(db.execute(f"""SELECT n.*, {DATE} AS stamp, t.name AS model,
+    result = dict(methods=methods(db, org))
+    params = {"org": org}
+    where = "n.org=:org"
+    if "from" in query or "to" in query:
+        try:
+            start, end = (date.fromisoformat(query[k]) for k in ("from", "to"))
+        except (ValueError, KeyError):
+            raise AppError(400, "请提供有效的起止日期") from None
+        if not 0 <= (end-start).days < 168:
+            raise AppError(400, "请选择 1 到 168 天的时段")
+        params.update(start=start.isoformat(), end=end.isoformat()+" 23:59")
+        result["trunks"] = rows_to_list(db.execute(
+            "SELECT code,name FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
+        if query.get("trunk"):
+            params["trunk"] = query["trunk"]
+            where += " AND n.trunk=:trunk"
+        # An empty period still has useful navigation, even across a long gap.
+        for key, sign, bound, order in (("previous", "<", "start", "DESC"), ("next", ">", "end", "ASC")):
+            row = db.execute(f"""SELECT {DATE} FROM rel_node n WHERE {where}
+                AND {DATE}{sign}:{bound} ORDER BY {DATE} {order} LIMIT 1""", params).fetchone()
+            result[key] = row[0][:10] if row else None
+        where += f" AND {DATE} BETWEEN :start AND :end"
+    else:
+        # Keep the original year API for existing integrations.
+        years = [r[0] for r in db.execute(f"""SELECT DISTINCT substr({DATE},1,4) AS y
+            FROM rel_node n WHERE org=? ORDER BY y DESC""", (org,))]
+        params["year"] = query.get("year") or (years[0] if years else "")
+        result.update(years=years, year=params["year"])
+        where += f" AND substr({DATE},1,4)=:year"
+    result["nodes"] = rows_to_list(db.execute(f"""SELECT n.*, {DATE} AS stamp, t.name AS model,
+        (SELECT count(*) FROM rel_feature f WHERE f.org=n.org AND f.origin=n.id) AS branches,
         count(CASE WHEN r.planned=1 THEN 1 END) AS planned, coalesce(sum(r.confirmed),0) AS actual,
         count(CASE WHEN r.planned=1 AND r.confirmed=0 THEN 1 END) AS missing
         FROM rel_node n JOIN rel_trunk t ON t.org=n.org AND t.code=n.trunk
         LEFT JOIN rel_route r ON r.org=n.org AND r.target=n.id
-        WHERE n.org=? AND substr({DATE},1,4)=? GROUP BY n.id ORDER BY n.trunk,stamp,n.code""", (org, year)))
-    return dict(years=years, year=year, nodes=nodes, methods=methods(db, org))
+        WHERE {where} GROUP BY n.id ORDER BY stamp,n.trunk,n.code""", params))
+    return result
+
+
+def branches(db, org, query):
+    origin = query.get("id")
+    if not db.execute("SELECT id FROM rel_node WHERE org=? AND id=?", (org, origin)).fetchone():
+        raise AppError(404, "未找到该版本")
+    return dict(branches=rows_to_list(db.execute("""SELECT id, code, name, branch FROM rel_feature
+        WHERE org=? AND origin=? ORDER BY branch,code""", (org, origin))))
 
 
 def package(db, org, query):
@@ -56,8 +94,8 @@ def package(db, org, query):
 def trace(db, org, query):
     route = db.execute("SELECT r.id,v.feature"+JOIN+" WHERE r.id=? AND r.org=?", (query.get("id"), org)).fetchone()
     feature = route["feature"] if route else query.get("feature")
-    f = db.execute(f"""SELECT f.*,o.trunk,o.code AS source,o.version,coalesce(o.packed,o.pack_plan) AS stamp
-        FROM rel_feature f JOIN rel_node o ON o.id=f.origin WHERE f.id=? AND f.org=?""",
+    f = db.execute(f"""SELECT f.*,n.trunk,n.code AS source,n.version,{DATE} AS stamp
+        FROM rel_feature f JOIN rel_node n ON n.id=f.origin WHERE f.id=? AND f.org=?""",
         (feature, org)).fetchone()
     if not f:
         raise AppError(404, "未找到特性或交付记录")
@@ -90,7 +128,8 @@ def search(db, org, query):
         ORDER BY stamp DESC LIMIT 12""", (org, term)))
     result.extend(rows_to_list(db.execute(f"""SELECT f.id AS feature, n.id AS node, n.trunk,n.version,
         {DATE} AS stamp, f.code, f.name, v.code AS rev
-        FROM rel_feature f JOIN rel_node n ON n.id=f.origin JOIN rel_revision v ON v.feature=f.id
+        FROM rel_feature f JOIN rel_node n ON n.id=f.origin AND n.org=f.org
+        JOIN rel_revision v ON v.org=f.org AND v.feature=f.id
         WHERE f.org=? AND instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?))
         AND NOT EXISTS (SELECT 1 FROM rel_route r WHERE r.org=f.org AND r.revision=v.id)
         ORDER BY f.code=? DESC,stamp DESC LIMIT 12""", (org, term, term))))

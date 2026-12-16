@@ -1,4 +1,4 @@
-"""Read/write the six Team Loop worksheets using only the standard library."""
+"""Read the transfer plan and legacy detail workbooks using only the standard library."""
 import io
 import posixpath
 import re
@@ -7,7 +7,9 @@ from xml.etree import ElementTree as ET
 
 from .common import AppError
 
-SHEETS = {
+PLAN = "预计转测版本"
+PLAN_FIELDS = "版本分支 预计转测版本 预计转测时间"
+DETAILS = {
     "整机主干": "主干编码 主干名称",
     "整机版本节点": "主干编码 节点编码 版本号 计划出包 实际出包 计划转测 实际转测 状态",
     "子系统特性及节点": "子系统 特性编号 特性名称 分支名 来源主干 来源节点 子系统节点",
@@ -15,7 +17,8 @@ SHEETS = {
     "SR及关联": "来源 编号 描述 进展 特性编号 子系统节点 目标主干 目标节点 验证策略 验证状态 验证节点 交付状态 交付节点 证据链接",
     "问题单及关联": "来源 编号 标题 状态 特性编号 子系统节点 目标主干 目标节点",
 }
-TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES = SHEETS
+TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES = DETAILS
+SHEETS = {PLAN: PLAN_FIELDS, **DETAILS}
 MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
@@ -24,6 +27,9 @@ MAX_ROWS = 30000
 
 def workbook(data=None):
     data = data or {}
+    if PLAN in data and data.keys() & DETAILS.keys():
+        raise ValueError("预计转测版本与旧版明细请分开导出")
+    layout = DETAILS if data.keys() & DETAILS.keys() else {PLAN: PLAN_FIELDS}
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         def emit(name, element):
@@ -40,7 +46,7 @@ def workbook(data=None):
         book = ET.Element("workbook", {"xmlns": MAIN, "xmlns:r": DOC})
         tabs = ET.SubElement(book, "sheets")
         refs = ET.Element("Relationships", xmlns=PKG)
-        for index, (title, fields) in enumerate(SHEETS.items(), 1):
+        for index, (title, fields) in enumerate(layout.items(), 1):
             ref = f"rId{index}"
             path = f"worksheets/sheet{index}.xml"
             ET.SubElement(tabs, "sheet", {"name": title, "sheetId": str(index), "r:id": ref})
@@ -127,8 +133,13 @@ def read_workbook(raw):
                         if count > MAX_ROWS:
                             raise AppError(413, "超过 30000 行，请分批导入")
                         out.append((line, dict(zip(fields, values))))
-            if set(SHEETS) != set(result):
-                raise AppError(400, "缺少工作表："+"、".join(k for k in SHEETS if k not in result))
+            if PLAN in result:
+                if len(result) != 1:
+                    raise AppError(400, "预计转测版本与旧版明细请分开导入")
+            elif not result:
+                raise AppError(400, "缺少工作表：预计转测版本")
+            elif set(DETAILS) != set(result):
+                raise AppError(400, "缺少工作表："+"、".join(k for k in DETAILS if k not in result))
             return result
     except (zipfile.BadZipFile, ET.ParseError, ValueError, IndexError, KeyError, RuntimeError, OverflowError) as exc:
         raise AppError(400, "无法读取工作簿，请使用未加密的 .xlsx 模板") from exc

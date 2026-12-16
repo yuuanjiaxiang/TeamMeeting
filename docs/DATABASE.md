@@ -215,6 +215,8 @@ python scripts\db_snapshot.py `
 
 ## 版本管理
 
+转测排期复用 `rel_node.test_plan`。首次导入按分支和版本号建立节点，以后只更新预计时间。旧记录的编码及实际时间保留。初始化幂等创建分支版本、排期日期和特性来源索引，已有同名版本也能升级。排期查询依次取 `test_plan`、`tested`、`packed`、`pack_plan` 中第一项非空时间。
+
 启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点；`rel_feature.origin` 指向来源；`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证/交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。`rel_version` 是并发写入的团队修订号，不是整机版本号。恢复时使用完整数据库，不能只恢复部分关系表。
 
 ## 四张地图与恢复

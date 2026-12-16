@@ -31,3 +31,7 @@ def create_release_tables(conn):
     conn.execute("CREATE INDEX IF NOT EXISTS rel_package ON rel_route(org,target,confirmed,planned)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_route_links ON rel_link(org,route,ticket)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_calendar ON rel_node(org,pack_plan,packed)")
+    conn.execute("CREATE INDEX IF NOT EXISTS rel_plan_key ON rel_node(org,trunk,version)")
+    conn.execute("""CREATE INDEX IF NOT EXISTS rel_transfer_date ON rel_node(
+        org,coalesce(test_plan,tested,packed,pack_plan))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS rel_origin ON rel_feature(org,origin)")

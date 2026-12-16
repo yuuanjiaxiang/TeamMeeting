@@ -1,5 +1,16 @@
 """Optional example workbook. Only explicit imports create live data."""
-from .release_excel import TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES
+from datetime import date, timedelta
+
+from .release_excel import PLAN, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES
+
+
+def plan_example():
+    today = date.today()
+    return {PLAN: [[branch, f"V{index}.0", f"{today + timedelta(days=offset)} {hour}:00"]
+                   for branch, hour, offsets in (("主线", "09", [-56, -21, 7, 28, 63]),
+                                                 ("行业版", "10", [-21, 7, 28]),
+                                                 ("轻量版", "14", [-7, 7, 28]))
+                   for index, offset in enumerate(offsets, 1)]}
 
 
 def example(year=2026, scale=False):

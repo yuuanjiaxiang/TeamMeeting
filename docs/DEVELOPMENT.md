@@ -1,6 +1,6 @@
 # Team Loop 二次开发指南
 
-版本管理：`static/releases.js` 通过页面注册表按需加载。后端入口 `team_loop/handlers/releases.py`，查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。导入协议、自然键及模拟数据见[版本管理](RELEASES.md)。运行 `python scripts/releases_smoke_test.py` 验证权限、两阶段写入、跨主干状态及重复导入。保留整机节点和特性来源的区别，不要把已合入当成已随包。
+版本管理由 `static/releases.js` 按时段加载，`static/release-timeline.js` 负责分支树、日期计算和滑动。后端入口为 `team_loop/handlers/releases.py`。查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。新排期表和旧版六表共用预览、事务及权限校验。运行 `python scripts/releases_smoke_test.py` 和 `node scripts/release_timeline_test.mjs` 验证导入、团队隔离、跨年时段和树形展示。区分来源节点和目标包，确认随包仍需实际出包和合入记录。详见[版本管理](RELEASES.md)。
 
 开发前先确认 [分支边界](BRANCHES.md)：团队管理维护在 `main`，AI 看板及采集插件维护在 `codex/ai-audit-dashboard`，不要在主干重新注册 AI 页面、路由、权限或建表初始化。
 

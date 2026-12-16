@@ -4,7 +4,7 @@ import re
 from urllib.parse import urlsplit
 
 from .common import AppError
-from .release_excel import TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES, SHEETS, MAX_ROWS
+from .release_excel import PLAN, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES, SHEETS, MAX_ROWS
 
 METHODS = ("UT", "IT", "台架验证", "整机验证")
 VERIFY = ("未验证", "验证中", "已验证")
@@ -163,6 +163,23 @@ class Importer:
         def previous(table, identity):
             return self.get((table, tuple(identity.items())))
 
+        if sheet == PLAN:
+            trunk, version = val("版本分支"), val("预计转测版本")
+            stamp = timestamp(val("预计转测时间"), "预计转测时间")
+            self.unique("预计转测版本", trunk, version)
+            # Older imports used an independent node code (e.g. N11 for V11).
+            matches = self.conn.execute("""SELECT code FROM rel_node
+                WHERE org=? AND trunk=? AND version=? LIMIT 2""", (self.org, trunk, version)).fetchall()
+            if len(matches) > 1:
+                raise InvalidRow("预计转测版本", "该分支有多个同名版本，请用原明细表指定节点编码")
+            key = dict(trunk=trunk, code=matches[0]["code"] if matches else version)
+            if not matches and previous("node", key):
+                raise InvalidRow("预计转测版本", "该编号已用于其他版本，请核对原节点编码")
+            if not previous("trunk", dict(code=trunk)):
+                self.put("trunk", dict(code=trunk), name=trunk)
+            self.put("node", key, version=version, test_plan=stamp)
+            return f"{trunk} / {version} · {stamp}"
+
         if sheet == TRUNKS:
             code = val("主干编码")
             self.unique("主干编码", code)
@@ -175,10 +192,11 @@ class Importer:
             key = dict(trunk=trunk, code=code)
             old = previous("node", key)
             plan, actual = date("计划出包"), date("实际出包")
-            if not (plan or actual or old):
-                raise InvalidRow("计划出包", "至少提供计划或实际出包时间")
+            transfer, tested = date("计划转测"), date("实际转测")
+            if not (plan or actual or transfer or tested or old):
+                raise InvalidRow("计划转测", "请填写转测或出包时间")
             self.put("node", key, version=val("版本号", not old), pack_plan=plan, packed=actual,
-                     test_plan=date("计划转测"), tested=date("实际转测"), status=val("状态", False))
+                     test_plan=transfer, tested=tested, status=val("状态", False))
             return f"{trunk} / {code}"
         if sheet == FEATURES:
             code, revision = val("特性编号"), val("子系统节点")
