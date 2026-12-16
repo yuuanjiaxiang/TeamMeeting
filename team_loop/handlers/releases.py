@@ -10,10 +10,12 @@ from ..database import write_audit
 from ..release_excel import read_workbook, workbook, ROUTES, TICKETS
 from ..release_example import plan_example, ticket_example
 from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods, preset_rows
+from ..release_flow import add_target, date_value, fork_feature, update_node, update_origin, update_ticket
 from ..release_schema import ensure_release_schema
 
 READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace,
-         "search": queries.search, "branches": queries.branches}
+         "search": queries.search, "branches": queries.branches, "versions": queries.versions}
+CORRECTIONS = {"node": update_node, "ticket": update_ticket, "origin": update_origin}
 
 
 def parse_import(body):
@@ -53,6 +55,12 @@ def edit(db, org, op, body):
         if type(body.get("confirmed")) is not bool:
             raise AppError(400, "请确认随包状态")
         update = {**row, "确认随包": "是" if body["confirmed"] else "否"}
+        if "planned" in body:
+            if type(body["planned"]) is not bool:
+                raise AppError(400, "请确认计划带入状态")
+            update["计划带入"] = "是" if body["planned"] else "否"
+        if body["confirmed"] and body.get("merged") == "":
+            raise AppError(400, "确认随包时不能清空实际合入时间")
         for key, field in (("plan", "计划合入"), ("merged", "实际合入")):
             if key in body:
                 if not isinstance(body[key], str):
@@ -61,6 +69,11 @@ def edit(db, org, op, body):
         result = Importer(db, org, True).run({ROUTES: [(1, update)]})
         if result["errors"]:
             raise AppError(400, result["errors"][0][-1])
+        # Spreadsheet blanks are ignored. Only explicitly cleared form fields reset dates.
+        for key, label in (("plan", "计划合入"), ("merged", "实际合入"), ("feature_test_plan", "特性转测")):
+            if key in body and (key == "feature_test_plan" or body[key] == ""):
+                db.execute(f"UPDATE rel_route SET {key}=? WHERE org=? AND id=?",
+                           (date_value(body[key], label), org, body["id"]))
         return
     row = db.execute("""SELECT r.*, n.trunk FROM rel_link l JOIN rel_ticket t ON t.id=l.ticket
         JOIN rel_route r ON r.id=l.route JOIN rel_node n ON n.id=r.target
@@ -97,24 +110,30 @@ class ReleaseHandlerMixin:
             kind = options.get("kind", "plan")
             if kind == "tickets":
                 raw = workbook(ticket_example() if sample else {TICKETS: []})
+            elif kind == "details":
+                from ..release_example import example
+                raw = workbook(example() if sample else {ROUTES: []})
             elif kind == "plan":
                 raw = workbook(plan_example() if sample else None)
             else:
                 raise AppError(400, "未知模板")
             return {"file": base64.b64encode(raw).decode("ascii")}
         importing = method == "POST" and op in {"preview", "apply", "preset"}
-        editing = method == "PATCH" and op in {"sr", "route", "strategy"}
-        if not (method == "GET" and op in READS or importing or editing):
+        editing = method == "PATCH" and (op in {"sr", "route", "strategy"} or op in CORRECTIONS)
+        forking = method == "POST" and op in {"fork", "target"}
+        if not (method == "GET" and op in READS or importing or editing or forking):
             raise AppError(404, "没有该版本管理接口")
-        if importing or editing:
+        if importing or editing or forking:
             self.require_module(user, "releases", "view")
-            if importing:
+            if importing or forking:
                 self.require_module(user, "releases", "edit")
             if not 0 < int(self.headers.get("Content-Length") or 0) <= 12 * 1024**2:
                 raise AppError(413, "请选择非空文件，超过 8 MB 请分批导入")
             body = read_json(self)
             if not isinstance(body, dict):
                 raise AppError(400, "请提交 JSON 对象")
+            if forking and "convert" in body:
+                self.require_module(user, "releases", "delete")
             if op == "preset":
                 sheets = preset_rows(body.get("rows"))
             elif importing:
@@ -123,7 +142,7 @@ class ReleaseHandlerMixin:
 
         with connect() as db:
             ensure_release_schema(db)
-            db.execute("BEGIN IMMEDIATE" if editing or op in {"apply", "preset"} else "BEGIN")
+            db.execute("BEGIN IMMEDIATE" if editing or forking or op in {"apply", "preset"} else "BEGIN")
             unit = self.organization_context(db, user)["selected"]
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not unit or path and path != unit["path"].lower():
@@ -133,9 +152,15 @@ class ReleaseHandlerMixin:
             serial = version[0] if version else 0
             if method == "GET":
                 return dict(READS[op](db, org, options), serial=serial)
-            if (editing or op == "preset") and body.get("serial") != serial:
+            if (editing or forking or op == "preset") and body.get("serial") != serial:
                 raise AppError(409, "版本数据已更新，请刷新后重试")
-            if importing:
+            if op in CORRECTIONS:
+                report = CORRECTIONS[op](db, org, body)
+                metadata = {"id": body.get("id")}
+            elif forking:
+                report = {"fork": fork_feature, "target": add_target}[op](db, org, body)
+                metadata = {**report, "converted_from": body.get("convert")}
+            elif importing:
                 if op != "preset":
                     token = hashlib.sha256(f"{org}:{user['id']}:{serial}:{digest}".encode()).hexdigest()
                     if op == "apply" and body.get("token") != token:

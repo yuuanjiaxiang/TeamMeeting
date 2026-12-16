@@ -2,6 +2,8 @@
 
 版本管理由 `static/releases.js` 按时段加载，`static/release-timeline.js` 负责横向分支图、日期计算和滑动。后端入口为 `team_loop/handlers/releases.py`。查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。`static/release-planning.js` 负责预设表单和导入提示。界面预设和缩进表共用主干与特性校验。独立工单表、排期表和旧版明细共用预览及整批提交，预设保存使用团队修订号校验。运行 `python scripts/releases_smoke_test.py`、`node scripts/release_planning_test.mjs` 和 `node scripts/release_timeline_test.mjs` 验证缺表修复、升级、版本预设、缩进导入、工单关联、团队隔离及横向排期。主干和特性转测时间分别保存，确认随包仍需实际出包和合入记录。详见[版本管理](RELEASES.md)。
 
+手工拉出、目标登记和资料纠错在 `team_loop/release_flow.py`，接口统一按当前团队、记录 ID 和 `serial` 校验。主干节点编码和特性编号是导入引用，修改显示名称不得重建记录。显式清空手工表单日期不同于 Excel 空值跳过。用 `python scripts/releases_demo.py --showcase --port 8028` 在临时库验证多主干组合。
+
 开发前先确认 [分支边界](BRANCHES.md)：团队管理维护在 `main`，AI 看板及采集插件维护在 `codex/ai-audit-dashboard`，不要在主干重新注册 AI 页面、路由、权限或建表初始化。
 
 工作台统计与详情模块见 [DASHBOARD_SCOPE.md](DASHBOARD_SCOPE.md)。详情为原统计接口的可选字段，前端独立在 `static/dashboard-details.js`，不得用下级协调名单替换本级统计范围。

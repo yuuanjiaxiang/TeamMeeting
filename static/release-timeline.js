@@ -33,7 +33,7 @@ export function normalizeCalendar(data, range, trunk) {
     }
     const code = item.trunk;
     if (!branches.has(code)) branches.set(code,{code,name:item.model || code});
-    if (trunk && code !== trunk) return false;
+    if (trunk && code !== trunk && item.origin_trunk !== trunk) return false;
     const day = item.stamp.slice(0,10);
     if (day < range.from && (!previous || day > previous)) previous = day;
     if (day > range.to && (!next || day < next)) next = day;
@@ -58,7 +58,8 @@ export function withFeaturePlans(data) {
   if (!data.feature_plans?.length) return data;
   const lanes = new Map();
   const features = data.feature_plans.map(plan => {
-    lanes.set(plan.feature,{code:-plan.feature, name:plan.branch, feature:true});
+    lanes.set(plan.feature,{code:-plan.feature, name:plan.branch, feature:true,
+      origin:plan.origin, origin_trunk:plan.origin_trunk, origin_version:plan.origin_version});
     return {...plan, id:-plan.route, lane:-plan.feature, test_plan:plan.stamp};
   });
   return {...data, trunks:[...data.trunks,...lanes.values()], nodes:[...data.nodes,...features]};
@@ -77,25 +78,42 @@ export function layout(data, range, width) {
     if (!group.has(lane)) group.set(lane,[]);
     group.get(lane).push(n);
   }
-  const trunks = data.trunks.filter(t => active.has(t.code));
+  // Colors belong to the catalog, not the subset in the current date range.
+  const trunks = data.trunks.map((t,i) => ({...t, color:colors[i%colors.length]}))
+    .filter(t => active.has(t.code));
   const primary = trunks.filter(t=>!t.feature);
-  const main = primary.length === 1 ? primary[0] :
-    primary.find(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
-  const others = trunks.filter(t => t !== main);
+  const named = primary.filter(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
+  const main = primary.length === 1 ? primary[0] : named.length === 1 ? named[0] : null;
+  const others = primary.filter(t => t !== main);
   const features = data.nodes.some(n => n.branches);
   const pitch = features ? 110 : 98;
   const top = features ? 90 : 65;
-  const mid = top + Math.ceil(others.length/2)*pitch;
-  const height = mid + Math.floor(others.length/2)*pitch + 76;
+  const split = Math.ceil(others.length/2);
+  // Reserve the center row for the date axis when no product is the main line.
+  // Group by the real source, never by the package receiving the feature.
+  const children = new Map();
+  for (const lane of trunks.filter(t=>t.feature)) {
+    if (!children.has(lane.origin_trunk)) children.set(lane.origin_trunk,[]);
+    children.get(lane.origin_trunk).push(lane);
+  }
+  const rows = [];
+  for (const parent of [...others.slice(0,split),main,...others.slice(split)]) {
+    rows.push(parent);
+    if (parent && children.has(parent.code)) {
+      rows.push(...children.get(parent.code));
+      children.delete(parent.code);
+    }
+  }
+  for (const group of children.values()) rows.push(...group);
+  const mid = top + rows.indexOf(main)*pitch;
+  const height = top + (rows.length-1)*pitch + 76;
   const lanes = new Map();
-  if (main) lanes.set(main.code,{...main, y:mid, color:"#4969b9"});
-  others.forEach((t,i) => {
-    const offset = (i%2 ? 1 : -1)*(1+Math.floor(i/2));
-    lanes.set(t.code,{...t, y:mid+offset*pitch, color:colors[i%colors.length]});
+  rows.forEach((lane,i) => {
+    if (lane) lanes.set(lane.code,{...lane, y:top+i*pitch});
   });
 
   const span = Math.max(1,distance(range.from,range.to));
-  const left = others.length ? 300 : 210, right = others.length ? 180 : 86;
+  const left = 235, right = 90;
   const space = Math.max(260, width-left-right);
   const scale = space/span;
   const gap = 150;
@@ -135,41 +153,89 @@ export function layout(data, range, width) {
   return {main, lanes, mid, top, pitch, height, events, days, dayX, scale:extent/span, width:left+extent+right};
 }
 
-function tracks(graph) {
-  const {mid, width, lanes} = graph;
-  const paths = [], defs = [];
-  for (const [i,{y,color}] of [...lanes.values()].entries()) {
-    if (y === mid) continue;
-    const tone = y < mid ? "#30c6ef" : "#ba92ff";
-    const id = "rl-curve-"+i;
-    const light = i < (graph.main ? 3 : 2) ? tone : color;
-    defs.push(`<linearGradient id="${id}"><stop stop-color="${color}"/>
-      <stop offset=".32" stop-color="${light}"/><stop offset=".69" stop-color="${light}"/>
-      <stop offset="1" stop-color="${color}"/></linearGradient>`);
-    const depth = Math.abs(y-mid);
-    const bend = Math.max(64,145-depth*.2);
-    const edge = width-46;
-    paths.push(`<path d="M158 ${mid} C${158+bend*.62} ${mid} ${158+bend*.38} ${y} ${158+bend} ${y}
-      H${edge-bend} C${edge-bend*.38} ${y} ${edge-bend*.62} ${mid} ${edge} ${mid}" stroke="url(#${id})"/>`);
+// Use the actual column positions, not a uniform scale: one date may occupy several slots.
+export function dayBoundaries(graph, range) {
+  const slots = new Map(graph.days.map(d => [d.day,d.last]));
+  const result = [];
+  for (let day=range.from; day<range.to; day=shiftDay(day,1)) {
+    result.push(Math.round(((slots.get(day) ?? graph.dayX(day))+graph.dayX(shiftDay(day,1)))/2));
   }
-  return `<svg class="rl-lines" width="${width}" height="${graph.height}" aria-hidden="true">
-    <defs>${defs.join("")}</defs>${paths.join("")}
-    <path d="M42 ${mid} H${width-26}" stroke="#9bb2de"/>
-    ${paths.length ? `<circle cx="158" cy="${mid}" r="8" fill="#7b98d0"/>
-      <circle cx="${width-46}" cy="${mid}" r="8" fill="#16aa91"/>` : ""}
-  </svg>`;
+  return result;
+}
+
+function insertionTracks(graph, range, e) {
+  const bounds = dayBoundaries(graph,range);
+  const lanes = [...graph.lanes.values()].filter(t=>!t.feature);
+  return `<div class="rl-tracks" data-from="${range.from}" data-bounds="${bounds.join(",")}">
+    ${lanes.map(t=>`<button class="rl-add-track" type="button" data-lane="${e(t.code)}"
+      aria-label="在${e(t.name || t.code)}添加版本" style="top:${t.y}px;--branch:${t.color}">
+      <span aria-hidden="true"><b>+</b><small></small></span></button>`).join("")}
+  </div>`;
+}
+
+function forkPaths({events,width,height}) {
+  const parents = new Map(), paths = new Map();
+  for (const event of events) {
+    const {n, lane} = event;
+    if (!lane.feature) parents.set(n.id,event);
+    else {
+      if (!paths.has(lane)) paths.set(lane,[]);
+      paths.get(lane).push(event);
+    }
+  }
+  if (!paths.size) return "";
+  const lines = [];
+  for (const [lane, points] of paths) {
+    const source = parents.get(lane.origin);
+    const first = points[0], last = points.at(-1);
+    const y = lane.y;
+    let d;
+    if (source && source.lane.code === lane.origin_trunk) {
+      // Leave the source towards the gap between date columns. The dogleg
+      // keeps even same-day forks clear of the version and date labels.
+      const left = last.x < source.x || (first.x === source.x && last.x === source.x && source.x > width-155);
+      const end = left ? last.x : first.x;
+      const sign = left ? -1 : 1;
+      const x = source.x, sy = source.lane.y;
+      const rail = x + sign * 75;
+      const bend = sign * 28;
+      d = `M${x} ${sy} C${rail} ${sy} ${rail} ${sy} ${rail} ${sy+30}`
+        + ` V${y-28} Q${rail} ${y} ${rail+(end===x ? -bend : bend)} ${y} H${end}`;
+    } else {
+      // No visible source: a short dashed continuation, not a made-up connection.
+      const right = first.n.origin_stamp > last.n.stamp;
+      const x = right ? last.x : first.x;
+      d = `M${x+(right ? 60 : -60)} ${y} H${x}`;
+    }
+    lines.push(`<path d="${d}" stroke="${lane.color}"${source ? "" : ' stroke-dasharray="5 4"'}/>`);
+    if (last.x !== first.x) lines.push(`<path d="M${first.x} ${y} H${last.x}" stroke="${lane.color}"/>`);
+  }
+  return `<svg class="rl-forks" width="${width}" height="${height}" fill="none" stroke-width="2.5" stroke-linecap="round">${lines.join("")}</svg>`;
+}
+
+function tracks(graph) {
+  const {lanes,main,mid} = graph;
+  return `<div class="rl-lines" aria-hidden="true">
+    ${[...lanes.values()].filter(t=>!t.feature).map(({y,color}) =>
+      `<div class="rl-track" style="top:${y}px;--branch:${color}"></div>`).join("")}
+    ${forkPaths(graph)}
+    ${main ? "" : `<div class="rl-date-axis" style="top:${mid}px"></div>`}
+  </div>`;
 }
 
 function version({n, x, lane}, selected, e) {
   const status = n.status || (n.tested ? "已转测" : n.packed ? "已出包" : "计划中");
   const when = n.test_plan ? "预计转测" : n.tested ? "实际转测" : n.packed ? "实际出包" : "计划出包";
   const count = n.planned || n.actual ? ` · 随包 ${n.actual} / 计划 ${n.planned}` : "";
-  const hint = n.route ? `特性 ${n.version} · 预计转测 ${n.stamp} · 关联 ${n.trunk} / ${n.main_version}`
+  const source = n.origin_version ? ` · 拉出自 ${n.origin_trunk} / ${n.origin_version}` : "";
+  const hint = n.route ? `特性 ${n.version} · 预计转测 ${n.stamp}${source} · 关联 ${n.trunk} / ${n.main_version}`
     : `${n.trunk} · ${n.version} · ${when} ${n.stamp} · ${status}${count}`;
   return `<div class="rl-leaf" style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
     <button class="rl-node" data-node="${n.id}" aria-pressed="${n.id === selected}"
       title="${e(hint)}" aria-label="${e(hint)}">
-      <i aria-hidden="true"></i><b>${e(n.version)}</b>
+      <i aria-hidden="true"></i>${n.route
+        ? `<b class="rl-destination"><span>${e(n.version)}</span><span>→ ${e(n.trunk)} · ${e(n.main_version)}</span></b>`
+        : `<b>${e(n.version)}</b>`}
       <small>${e(shortDate(n.stamp.slice(0,10)))} · ${e(n.stamp.slice(11,16))}</small>
     </button>
     ${n.branches ? `<button class="rl-children" data-branches="${n.id}" aria-haspopup="dialog"
@@ -177,17 +243,20 @@ function version({n, x, lane}, selected, e) {
   </div>`;
 }
 
-export function timeline(data, selected, range, now, e, width=1200) {
+export function timeline(data, selected, range, now, e, width=1200, writable=false) {
   if (!data.nodes.length) {
     const jump = (day, text) => day ? `<button data-locate="${e(day)}">${text} · ${e(day)}</button>` : "";
     return `<div class="rl-empty">当前时段暂无版本
-      ${jump(data.previous,"上一版")}${jump(data.next,"下一版")}</div>`;
+      ${jump(data.previous,"上一版")}${jump(data.next,"下一版")}
+      ${writable ? '<button data-preset>＋ 预设版本</button>' : ""}</div>`;
   }
   const graph = layout(data,range,width);
   const {mid, lanes, days, events, main} = graph;
-  const badges = [...lanes.values()].map(({code,name,color,y,feature}) => {
+  const badges = [...lanes.values()].map(({code,name,color,y,feature,origin_trunk,origin_version}) => {
     const title = feature ? "特性 · "+name : name && code!==name ? code+" · "+name : code;
-    return `<div class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(title)}">${branchIcon}<b>${e(feature ? name : title)}</b></div>`;
+    const source = origin_version ? `来自 ${origin_trunk} · ${origin_version}` : "";
+    const text = source ? `<span><b>${e(name)}</b><em>${e(source)}</em></span>` : `<b>${e(feature ? name : title)}</b>`;
+    return `<div class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(source ? title+" · "+source : title)}">${branchIcon}${text}</div>`;
   });
   // Independent product branches share a time axis. Do not infer a parent or a merge.
   const dates = main ? "" : days.map(({day,x}) =>
@@ -196,14 +265,15 @@ export function timeline(data, selected, range, now, e, width=1200) {
     ? `<time class="rl-day rl-now" datetime="${now}" style="left:${graph.dayX(now)}px">今天 · ${shortDate(now)}</time>` : "";
   return `<div class="rl-canvas" data-scale="${graph.scale}"
     style="width:${graph.width}px;height:${graph.height}px;--height:${graph.height}px;--first:${graph.top}px;--pitch:${graph.pitch}px">
-    <div class="rl-clip"><div class="rl-motion">${here}${tracks(graph)}${dates}${events.map(item=>version(item,selected,e)).join("")}</div></div>
+    <div class="rl-clip"><div class="rl-motion">${here}${tracks(graph)}${dates}
+      ${writable ? insertionTracks(graph,range,e) : ""}${events.map(item=>version(item,selected,e)).join("")}</div></div>
     <div class="rl-names">${badges.join("")}${main ? "" : `<small style="top:${mid}px">转测日期 →</small>`}</div>
   </div>`;
 }
 
 // A drag first travels across crowded releases. Beyond either edge, move the
 // calendar by the remaining distance. Only request data when the gesture ends.
-export function bindTimeline(view, move, resize) {
+export function bindTimeline(view, move, resize, add) {
   let start, dragged = false, offset = 0, timer, lastWidth = view.clientWidth;
   const observer = new ResizeObserver(() => {
     if (view.clientWidth && lastWidth !== view.clientWidth) {
@@ -249,6 +319,12 @@ export function bindTimeline(view, move, resize) {
     start = {x:ev.clientX, y:ev.clientY, origin:view.scrollLeft, id:ev.pointerId};
   });
   view.addEventListener("pointermove", ev => {
+    const lane = ev.target.closest("[data-lane]");
+    if (lane && !ev.buttons) {
+      const point = locate(lane,ev.clientX);
+      lane.style.setProperty("--cursor",point.left+"px");
+      lane.querySelector("small").textContent = shortDate(point.date);
+    }
     if (start?.id !== ev.pointerId || !ev.buttons) return;
     const dx = ev.clientX-start.x;
     if (!dragged) {
@@ -265,8 +341,20 @@ export function bindTimeline(view, move, resize) {
   view.addEventListener("pointercancel",()=>reset());
   view.addEventListener("lostpointercapture",()=>{ if (start) reset(); });
   view.addEventListener("pointerleave", () => { if (!dragged) start=null; });
+  function locate(lane, clientX) {
+    const holder = lane.parentElement;
+    const x = clientX-holder.getBoundingClientRect().left;
+    const bounds = holder.dataset.bounds.split(",").map(Number);
+    const index = bounds.findIndex(edge=>x<edge);
+    return {date:shiftDay(holder.dataset.from,index<0 ? bounds.length : index),
+      left:clientX-lane.getBoundingClientRect().left};
+  }
   view.addEventListener("click", ev => {
     if (dragged && ev.detail) { ev.preventDefault(); ev.stopPropagation(); }
+    else if (add && !view.hasAttribute("aria-busy")) {
+      const lane = ev.target.closest("[data-lane]");
+      if (lane) add(lane.dataset.lane,ev.detail ? locate(lane,ev.clientX).date : "");
+    }
   },true);
   view.addEventListener("wheel", ev => {
     if (start || ev.ctrlKey || (Math.abs(ev.deltaX)<=Math.abs(ev.deltaY) && !ev.shiftKey)) return;

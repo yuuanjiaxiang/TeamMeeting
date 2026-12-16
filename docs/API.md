@@ -233,7 +233,7 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | GET | `/api/recycle-bin` | 回收站 |
 | POST | `/api/recycle-bin/{id}/restore` | 恢复软删除记录 |
 | DELETE | `/api/recycle-bin/{id}` | 永久删除回收记录 |
-| GET/PATCH | `/api/settings` | 查询或更新系统配置；四张地图分支仅根管理员可以更改 SSO 配置 |
+| GET/PATCH | `/api/settings` | 查询或更新系统配置；仅根管理员可以更改 SSO 配置 |
 | GET | `/api/audit-logs` | 审计日志 |
 | GET/POST | `/api/backups` | 查询或创建备份 |
 | GET | `/api/backups/download?file=...` | 下载整库备份，仅根管理员 |
@@ -269,7 +269,13 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 | 方法与路径 | 用途 |
 |---|---|
-| GET calendar?from=2026-12-01&to=2027-01-15&trunk=B | 首尾日均计入，时段 1 到 168 天，trunk 可省略。返回主干列表 trunks、主干节点 nodes、特性排期 feature_plans、两类排期共同的前后最近日期 previous / next 和验证策略。两类版本各自按 stamp 筛选，特性记录用 route 和 target 关联交付记录和主干节点 |
+| PATCH node | serial、id 整机节点 ID，可更新 version、status、pack_plan、packed、test_plan、tested；至少保留一个日期，已确认随包的节点不得清空 packed。返回 target、stamp、serial |
+| PATCH ticket | serial、id 工单 ID（不是关联 ID），可更新 number、title、progress，共用工单保留所有关联；来源内同类型编号冲突返回 409 |
+| POST fork | serial、origin 节点 ID、version、forked_at 实际拉出时间，可传 name、branch、subsystem；如填 time 特性转测、plan 计划合入、merged 实际合入，须有 target 节点 ID。可传 convert 空排期 ID 代替 version 和 time，另需删除权限 |
+| POST target | serial、id 特性 ID、revision 子系统节点编码、target 目标 ID，可附 time、plan、merged；不覆盖已有目标 |
+| PATCH origin | serial、id 特性 ID、可更新 name、branch、subsystem、origin 来源节点 ID、forked_at；实际拉出不得晚于任何已有实际合入时间 |
+| GET template?kind=details | 六工作表模板，特性表末列为实际拉出；通过 plan 预览及确认导入 |
+| GET calendar?from=2026-12-01&to=2027-01-15&trunk=B | 首尾日均计入，时段 1 到 168 天，trunk 可省略。返回主干列表 trunks、主干节点 nodes、特性排期 feature_plans、两类排期共同的前后最近日期 previous / next 和验证策略。两类版本各自按 stamp 筛选，特性可按来源或目标主干筛选；origin_stamp / target_stamp 为排期定位时间，不是实际拉出或合入时间 |
 | GET calendar?year=2026 | 年度查询同样返回当前团队的分支列表 trunks，按两类版本各自的 stamp 所在年筛选 nodes 和 feature_plans。没有记录时返回空数组 |
 | GET branches?id=节点ID | 当前团队从该节点拉出或排期至该节点的特性。已排期的关联同时返回 route、revision、feature_test_plan。同一特性多个版本分行显示，日历的 branches 按特性去重 |
 | GET package?id=节点ID&scope=plan&sub=子系统&page=1 | plan / actual / missing，子系统和页码可选，每页 12 条，工单数按范围去重 |
@@ -277,9 +283,10 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | GET trace?id=交付记录ID 或 trace?feature=特性ID | 单个特性及其目标列表；指定交付记录另含该目标的工单、其他关联和 pairs，sr_link 与 issue_link 分别对应 links 内的记录 ID |
 | GET template?kind=plan&sample=1 | Base64 单表「预计转测版本」示例，省略 sample 为空模板。默认 kind 为 plan，列序为版本号、转测时间，主干顶格，特性缩进 |
 | GET template?kind=tickets&sample=1 | 独立工单关联模板或示例，列序为特性版本号、SR编号、问题单号、主干版本号、SR描述、问题单标题 |
-| POST preset | 提交 serial 和有序 rows，每行含字符串 version、time 及布尔值 feature。false 建立主干，true 归入上一个主干。一次保存整批，返回首个主干的 target 和新 serial。冲突返回 409 |
+| GET versions | 当前团队所有主干版本的轻量列表 versions，每项含 id、trunk、code、version、test_plan。不受图上时段限制，不查询特性。 |
+| POST preset | 提交 serial 和有序 rows，每行含字符串 version、time 及布尔值 feature。主干行可附正整数 node_id，须与当前团队及「主干编码 / 版本号」一致；特性行不传 node_id，归入上一个主干。一次保存整批，返回首个主干的 target 和新 serial。冲突返回 409 |
 | POST preview、apply | 文件或工单 JSON 两阶段导入。file 可附 kind 指定 plan 或 tickets。兼容旧三列、四列和六表明细，详见[约定与示例](RELEASES.md) |
-| PATCH route、sr、strategy | 合入记录 id 和 confirmed（可附 plan、merged）；SR 关联 id 和 strategy、verification、verified_node、delivery、evidence；添加策略 name |
+| PATCH route、sr、strategy | 合入记录 id 和 confirmed（可附 planned 布尔值、plan、merged、feature_test_plan；日期显式传空字符串时清除，省略则保留）；SR 关联 id 和 strategy、verification、verified_node、delivery、evidence；添加策略 name |
 
 ## 四张地图
 

@@ -8,6 +8,7 @@ from .release_import import methods
 DATE = "coalesce(n.test_plan,n.tested,n.packed,n.pack_plan)"
 JOIN = """ FROM rel_route r JOIN rel_revision v ON v.id=r.revision AND v.org=r.org
            JOIN rel_feature f ON f.id=v.feature AND f.org=r.org JOIN rel_node n ON n.id=r.target AND n.org=r.org """
+WITH_ORIGIN = JOIN + " JOIN rel_node o ON o.id=f.origin AND o.org=f.org "
 SCOPE = {"plan": "r.planned=1", "actual": "r.confirmed=1", "missing": "r.planned=1 AND r.confirmed=0"}
 
 
@@ -27,12 +28,12 @@ def calendar(db, org, query):
         if query.get("trunk"):
             params["trunk"] = query["trunk"]
             where += " AND n.trunk=:trunk"
-            feature_where += " AND n.trunk=:trunk"
+            feature_where += " AND (n.trunk=:trunk OR o.trunk=:trunk)"
         # An empty period still has useful navigation, even across a long gap.
         for key, sign, bound, order in (("previous", "<", "start", "DESC"), ("next", ">", "end", "ASC")):
             row = db.execute(f"""SELECT {DATE} FROM rel_node n WHERE {where}
                 AND {DATE}{sign}:{bound} ORDER BY {DATE} {order} LIMIT 1""", params).fetchone()
-            feature = db.execute("SELECT r.feature_test_plan"+JOIN+f""" WHERE {feature_where}
+            feature = db.execute("SELECT r.feature_test_plan"+WITH_ORIGIN+f""" WHERE {feature_where}
                 AND r.feature_test_plan{sign}:{bound} ORDER BY r.feature_test_plan {order} LIMIT 1""", params).fetchone()
             candidates = [item[0][:10] for item in (row, feature) if item]
             result[key] = (max if key == "previous" else min)(candidates, default=None)
@@ -49,9 +50,12 @@ def calendar(db, org, query):
         feature_where += " AND substr(r.feature_test_plan,1,4)=:year"
     result["trunks"] = rows_to_list(db.execute(
         "SELECT code,name FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
-    result["feature_plans"] = rows_to_list(db.execute("""SELECT r.id AS route,r.target,
+    result["feature_plans"] = rows_to_list(db.execute(f"""SELECT r.id AS route,r.target,
         r.feature_test_plan AS stamp,v.code AS version,f.id AS feature,f.branch,n.trunk,
-        n.version AS main_version,n.test_plan AS main_test_plan""" + JOIN +
+        f.forked_at,r.plan,r.merged,r.confirmed,
+        f.origin,o.trunk AS origin_trunk,o.version AS origin_version,o.code AS origin_code,
+        coalesce(o.test_plan,o.tested,o.packed,o.pack_plan) AS origin_stamp,
+        n.version AS main_version,n.test_plan AS main_test_plan,{DATE} AS target_stamp""" + WITH_ORIGIN +
         f" WHERE {feature_where} ORDER BY r.feature_test_plan,n.trunk,v.code,r.id", params))
     result["nodes"] = rows_to_list(db.execute(f"""SELECT n.*, {DATE} AS stamp, t.name AS model,
         (SELECT count(*) FROM rel_feature f WHERE f.org=n.org AND f.origin=n.id)
@@ -65,6 +69,13 @@ def calendar(db, org, query):
         LEFT JOIN rel_feature origin ON origin.org=v.org AND origin.id=v.feature
         WHERE {where} GROUP BY n.id ORDER BY stamp,n.trunk,n.code""", params))
     return result
+
+
+def versions(db, org, query):
+    """Only load package identities for the picker, never its feature tree."""
+    nodes = db.execute(f"""SELECT n.id,n.trunk,n.code,n.version,n.test_plan
+        FROM rel_node n WHERE n.org=? ORDER BY n.trunk,{DATE} DESC,n.code""", (org,))
+    return {"versions": rows_to_list(nodes)}
 
 
 def branches(db, org, query):

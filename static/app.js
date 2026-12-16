@@ -1,5 +1,5 @@
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261216-outline";
+import { createReleases } from "./releases.js?v=20261217-edit";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -119,7 +119,7 @@ const pages = [
   ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
   ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
   ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
-  ["releases", "⑂", "版本管理", "按预计转测时间查看版本分支，追溯特性合入与随包交付。"],
+  ["releases", "⑂", "版本管理", "追溯特性从哪拉出、何时合入，以及各版本关联的需求与问题单。"],
   ["meetings", "▦", "会议沙盘", "按会议沉淀议题、参会签到和行动项。"],
   ["shifts", "◷", "机台排班", "用月历查看白班/夜班，并统计周期工时。"],
   ["rules", "★", "红黑榜", "发布规则、记录积分，并按时间查看排行。"],

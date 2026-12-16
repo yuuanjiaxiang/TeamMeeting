@@ -9,7 +9,7 @@ Work from the repository root. Preserve the dependency-free Python standard-libr
 
 ## Branch boundary
 
-The integration branch `codex/version-management` combines desktop-only whiteboard UI, four maps and release traceability. Keep it separate from main until promotion is requested. Follow `docs/RELEASES.md`: validate Excel and JSON through the same importer, scope reads and writes by selected team, require confirmation for actual package contents, and never propagate verification across delivery targets.
+Main includes the desktop whiteboard UI, four maps and release management. Use the transfer timeline and detail drawer as the single release workspace. Follow `docs/RELEASES.md`: validate Excel and JSON through the same importer, scope edits by team, stable ID and serial, preserve links when editing shared tickets, and never propagate verification across delivery targets. Keep actual fork time on the feature, merges on individual routes and transfer dates on the schedule. Never infer missing fork dates. Explicit form clears differ from blank Excel cells. Require actual merge and package dates before confirming inclusion.
 
 Read `docs/BRANCHES.md` before branch changes or deployment. `main` excludes the AI dashboard and DSH collector; maintain those only on `codex/ai-audit-dashboard`. Do not re-register their routes, UI, permissions or migrations on main without explicit approval. Preserve existing database tables and client queues during code rollback; use separate checkouts and isolated databases for parallel previews. This boundary does not remove the existing knowledge-base guidance or enterprise SSO.
 
@@ -114,6 +114,8 @@ Run at minimum:
 python -m compileall -q server.py team_loop scripts
 python scripts\team_maps_smoke_test.py
 python scripts\releases_smoke_test.py
+node scripts\release_planning_test.mjs
+node scripts\release_timeline_test.mjs
 node --check static\releases.js
 python scripts\process_flow_smoke_test.py
 python scripts\organization_scope_smoke_test.py

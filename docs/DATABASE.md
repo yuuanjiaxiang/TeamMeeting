@@ -215,6 +215,8 @@ python scripts\db_snapshot.py `
 
 ## 版本管理
 
+实际拉出时间存入 `rel_feature.forked_at`，旧库增列后为 NULL，不由其他日期推断。单个目标的计划与实际合入分别存入 `rel_route.plan` 和 `rel_route.merged`。表单纠错按团队、修订号和主键更新原记录，不重建关联；修改共用工单时，`rel_link` 的验证及交付状态不变。
+
 主干转测时间保存在 `rel_node.test_plan`，特性转测时间保存在 `rel_route.feature_test_plan`。同一特性版本可对应不同目标包，各自独立排期。旧关联升级后该字段留空，保留原有计划合入、实际合入和随包结果。主干排期查询依次取 `test_plan`、`tested`、`packed`、`pack_plan` 中第一项非空时间。特性排期按自己的日期筛选。
 
 启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表和索引，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点。`rel_feature.origin` 指向来源，新排期中首次创建的特性以首次关联的主干节点为起点。`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证和交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。

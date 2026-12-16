@@ -16,7 +16,7 @@ TICKET_FIELDS = "特性版本号 SR编号 问题单号 主干版本号 SR描述 
 DETAILS = {
     "整机主干": "主干编码 主干名称",
     "整机版本节点": "主干编码 节点编码 版本号 计划出包 实际出包 计划转测 实际转测 状态",
-    "子系统特性及节点": "子系统 特性编号 特性名称 分支名 来源主干 来源节点 子系统节点",
+    "子系统特性及节点": "子系统 特性编号 特性名称 分支名 来源主干 来源节点 子系统节点 实际拉出",
     "合入与随包关系": "特性编号 子系统节点 目标主干 目标节点 计划合入 实际合入 计划带入 确认随包",
     "SR及关联": "来源 编号 描述 进展 特性编号 子系统节点 目标主干 目标节点 验证策略 验证状态 验证节点 交付状态 交付节点 证据链接",
     "问题单及关联": "来源 编号 标题 状态 特性编号 子系统节点 目标主干 目标节点",
@@ -186,6 +186,8 @@ def read_workbook(raw):
                                 raise AppError(400, "请使用预计转测版本或工单关联模板")
                             fields = SHEETS[name].split()
                         out = result[name] = []
+                    if idx == 1 and name == FEATURES and len(cells) == 7:
+                        fields = fields[:-1]
                     if idx == 1 and name == TICKETS:
                         # Hand-built files may omit the trailing optional columns.
                         if 3 <= len(cells) < len(fields):

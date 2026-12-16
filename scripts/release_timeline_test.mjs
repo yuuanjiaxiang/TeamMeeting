@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { layout, normalizeCalendar, period, shiftDay, timeline, withFeaturePlans } from "../static/release-timeline.js";
+import { bindTimeline, dayBoundaries, layout, normalizeCalendar, period, shiftDay, timeline, withFeaturePlans } from "../static/release-timeline.js";
 
 const today = "2027-01-01";
 const range = period(today, 84);
@@ -22,7 +22,9 @@ const data = {
 };
 const html = timeline(data,3,range,today,e);
 assert.equal(html.match(/class="rl-branch"/g).length,2);
-assert.equal(html.match(/stroke="url\(#rl-curve-/g).length,2);
+assert.equal(html.match(/class="rl-track"/g).length,2);
+assert.match(html,/class="rl-date-axis"/);
+assert.doesNotMatch(html,/rl-curve-|class="rl-lines"[^>]*>\s*<svg/);
 assert.equal(html.match(/data-node=/g).length,4);
 assert.equal(html.match(/class="rl-day"/g).length,2);
 assert.equal(html.match(/class="rl-day rl-now"/g).length,1);
@@ -33,6 +35,27 @@ assert.doesNotMatch(html,/<tag>|无排期|<table|月份|undefined|NaN/);
 assert.ok(html.indexOf('data-node="1"')<html.indexOf('data-node="2"'));
 assert.ok(html.indexOf('data-node="2"')<html.indexOf('data-node="4"'));
 const graph = layout({...data,nodes:[...data.nodes].reverse()},range,1630);
+const parallel = {
+  trunks:["main","master","C","D"].map(code=>({code,name:code})),
+  nodes:["main","master","C","D"].map((code,i)=>record(i+1,code,"2027-01-02 09:00"))
+};
+const four = layout(parallel,range,1200);
+assert.equal(four.main,null);
+assert.equal(new Set(four.events.map(item=>item.x)).size,1);
+assert.equal(new Set(four.events.map(item=>item.lane.y)).size,4);
+const parallelHtml = timeline(parallel,1,range,today,e);
+const trackPositions = [...parallelHtml.matchAll(/class="rl-track" style="top:(\d+)px/g)].map(m=>Number(m[1]));
+assert.deepEqual(trackPositions,parallel.trunks.map(t=>four.lanes.get(t.code).y));
+const filtered = layout({...parallel,nodes:[parallel.nodes[2]]},range,1200);
+assert.equal(filtered.lanes.get("C").color,four.lanes.get("C").color);
+assert.doesNotMatch(html,/data-lane=/);
+const addable = timeline(data,3,range,today,e,1630,true);
+assert.equal(addable.match(/data-lane=/g).length,2);
+const bounds = dayBoundaries(graph,range);
+assert.equal(bounds.length,83);
+for (const {n,x} of graph.events) {
+  assert.equal(shiftDay(range.from,bounds.filter(edge=>x>=edge).length),n.stamp.slice(0,10));
+}
 const p = id => graph.events.find(entry=>entry.n.id===id);
 assert.ok(p(1).x < p(2).x && p(2).x < p(4).x);
 assert.equal(p(2).x,p(3).x);
@@ -69,6 +92,7 @@ const paired = withFeaturePlans({...data, feature_plans:[feature, {...feature,ro
 assert.equal(paired.trunks.length,data.trunks.length+1);
 assert.equal(paired.nodes.length,data.nodes.length+2);
 const mixed = layout(paired,range,1630);
+assert.equal(timeline(paired,3,range,today,e,1630,true).match(/data-lane=/g).length,2);
 const f = mixed.events.find(row=>row.n.id===-2);
 assert.equal(f.x,p(2).x);
 assert.notEqual(f.lane.y,mixed.events.find(row=>row.n.id===2).lane.y);
@@ -78,7 +102,31 @@ const featureHtml = timeline(featureOnly,-2,range,today,e);
 assert.match(featureHtml,/data-node="-2" aria-pressed="true"/);
 assert.match(featureHtml,/特性 · &lt;feature>/);
 assert.match(featureHtml,/关联 A \/ V2/);
+assert.match(featureHtml,/→ A · V2<\/span>/);
 assert.doesNotMatch(featureHtml,/data-node="2"|<feature>|undefined|NaN/);
+
+// B is the source even when the delivery belongs to A. Same-day and earlier
+// feature transfers must also leave from the B node, never from the date axis.
+const fromB = {...feature,origin:3,origin_trunk:"B",origin_version:"V3",origin_stamp:data.nodes[2].stamp};
+for (const stamp of ["2026-12-26 09:00","2027-01-01 08:00","2027-01-04 09:00"]) {
+  const branchData = withFeaturePlans({...data,feature_plans:[{...fromB,stamp},
+    {...fromB,route:7,target:4,stamp:"2027-01-06 09:00"}]});
+  const fork = layout(branchData,range,1300);
+  const parent = fork.events.find(row=>row.n.id===3);
+  assert.equal(fork.lanes.get(-5).y,parent.lane.y+fork.pitch);
+  const rendered = timeline(branchData,3,range,today,e,1300);
+  assert.ok(rendered.includes('<path d="M'+parent.x+' '+parent.lane.y+' C'));
+  assert.match(rendered,/来自 B · V3/);
+  assert.match(rendered,/拉出自 B \/ V3 · 关联 A \/ V2/);
+  assert.equal(rendered.match(/class="rl-track"/g).length,2);
+  assert.equal(rendered.match(/class="rl-branch"/g).length,3);
+  assert.doesNotMatch(rendered,/undefined|NaN/);
+}
+const clipped = withFeaturePlans(normalizeCalendar({...data,nodes:[],feature_plans:[fromB]},range,"B"));
+const outside = timeline(clipped,-2,range,today,e);
+assert.match(outside,/stroke-dasharray/);
+assert.match(outside,/来自 B · V3/);
+assert.doesNotMatch(outside,/data-node="3"|undefined|NaN/);
 
 const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
 const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>
@@ -93,9 +141,37 @@ for (const [i,entry] of dense.events.entries()) {
 }
 const one = timeline({trunks,nodes:nodes.slice(0,1)},0,range,"2028-01-01",e,760);
 assert.doesNotMatch(one,/rl-now|rl-curve-|NaN|undefined/);
+assert.equal(one.match(/class="rl-track"/g).length,1);
+assert.doesNotMatch(one,/class="rl-date-axis"/);
 assert.match(one,/data-node="0" aria-pressed="true"/);
 const gap = timeline({nodes:[],previous:"2026-11-19",next:"2027-02-12"},null,range,today,e);
 assert.match(gap,/data-locate="2026-11-19"/);
 assert.match(gap,/data-locate="2027-02-12"/);
 assert.doesNotMatch(gap,/data-node=/);
+
+// The synthetic click following a pan must not open a new version draft.
+const handlers = {}, moves = [], adds = [];
+const view = {
+  clientWidth:800,scrollWidth:800,scrollLeft:0,dataset:{days:84},
+  addEventListener(key, fn) { handlers[key]=fn; }, hasAttribute:()=>false, setPointerCapture() {},
+  classList:{add() {},remove() {}},
+};
+const lane = {dataset:{lane:"C"},getBoundingClientRect:()=>({left:160}),
+  parentElement:{dataset:{from:"2026-12-15",bounds:"200,300"},getBoundingClientRect:()=>({left:0})}};
+const pointer = {isPrimary:true,button:0,pointerId:1,clientX:250,clientY:90,
+  detail:1,target:{closest:()=>lane},preventDefault(){},stopPropagation(){}};
+globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+const unbind = bindTimeline(view, delta=>moves.push(delta),()=>{},(...args)=>adds.push(args));
+handlers.pointerdown(pointer);
+handlers.pointermove({...pointer,buttons:1,clientX:200});
+handlers.pointerup(pointer);
+handlers.click(pointer);
+assert.equal(moves.length,1);
+assert.deepEqual(adds,[]);
+handlers.pointerdown(pointer);
+handlers.pointerup(pointer);
+handlers.click(pointer);
+assert.deepEqual(adds,[["C","2026-12-16"]]);
+unbind();
+delete globalThis.ResizeObserver;
 console.log("PASS horizontal release graph: dates, branches, same-day alignment, dense plans, escaping and gaps");

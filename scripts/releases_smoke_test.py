@@ -13,14 +13,20 @@ from forum_smoke_test import ROOT, start_server, login, request_json
 
 
 def exercise(base, app):
-    from team_loop.release_excel import workbook, read_workbook, PLAN, NODES, ROUTES, TICKETS
+    from team_loop.release_excel import workbook, read_workbook, PLAN, NODES, ROUTES, TICKETS, FEATURES
     from team_loop.release_example import example
     admin = login(base, "admin", "admin123")
     reader = login(base, "user", "user123")
 
     def call(path, data=None, expected=200, who=admin):
-        method = "GET" if data is None else ("POST" if path in ("preview", "apply", "preset") else "PATCH")
-        return request_json(who, base+"/api/releases/"+path, method, data, expected)
+        method = "GET" if data is None else ("POST" if path in ("preview", "apply", "preset", "fork", "target") else "PATCH")
+        try:
+            return request_json(who, base+"/api/releases/"+path, method, data, expected)
+        except ConnectionResetError:
+            # Windows may reset after the server rejects a request before reading its body.
+            if expected != 403 or sys.platform != "win32":
+                raise
+            return request_json(who, base+"/api/releases/"+path, method, data, expected)
 
     def apply(payload):
         preview = call("preview", payload)
@@ -106,6 +112,9 @@ def exercise(base, app):
     trace = "trace?id="+str(route["id"])
     details = call(trace)
     assert details["feature"]["source"] == "N10" and details["revisions"] == ["D01", "D02"]
+    assert FEATURES in read_workbook(base64.b64decode(call("template?kind=details")["file"]))
+    assert len(details["targets"]) == 2
+    assert {w["number"] for w in details["links"]} == {"DI-108", "SR-1024"}
     sr = details["links"][0]
     assert sr["verification"] == "未验证"
     other = next(x for x in details["targets"] if x["trunk"] == "A")
@@ -221,6 +230,7 @@ def exercise(base, app):
     cal = call("calendar?year=2028")
     assert len(cal["nodes"]) == 3 and len(cal["feature_plans"]) == 2
     m1, m2, m3 = cal["nodes"]
+    assert all(f["origin"] == m1["id"] and f["origin_stamp"] == m1["stamp"] for f in cal["feature_plans"])
     assert (m1["branches"], m1["planned"], m1["actual"]) == (2,2,0)
     assert m2["branches"] == 1 and m3["branches"] == m3["planned"] == 0
     assert not m1["packed"] and not m1["tested"]
@@ -311,9 +321,113 @@ def exercise(base, app):
     detail = call("trace?id="+str(call("search?q=SR-003")["matches"][0]["route"]))
     assert detail["links"][0]["source"] == "来源A" and detail["links"][0]["title"] == "第二行补标题"
     assert len(detail["pairs"]) == 2
+    # Picker IDs disambiguate even two versions with the same name in one trunk.
+    apply(book({NODES: [["C", "picker-1", "R1", "2031-01-01"],
+                       ["C", "picker-2", "R1", "2032-01-01"]]}))
+    picker = call("versions")
+    chosen = next(n for n in picker["versions"] if n["code"] == "picker-2")
+    selected = dict(entry("C / R1", "2032-02-01T11:00"), node_id=chosen["id"])
+    call("preset", dict(serial=picker["serial"], rows=[dict(selected, version="A / R1")]), 400)
+    multi = dict(serial=picker["serial"], rows=[selected, entry("C-PICKER", "2032-01-30T12:00", True),
+                                                entry("B / PICKER", "2032-03-01T11:00")])
+    call("preset", multi, 403, reader)
+    assert call("preset", multi)["target"] == chosen["id"]
+    changed = call("calendar?year=2032")
+    assert changed["feature_plans"][0]["target"] == chosen["id"]
+    assert [n["trunk"] for n in changed["nodes"]] == ["C", "B"]
+    assert call("calendar?year=2031")["nodes"][0]["test_plan"] is None
+    # A feature based on B can be planned for C. Neither its source nor the
+    # original package schedules change when the destination is selected.
+    source = changed["nodes"][1]
+    fork = dict(serial=changed["serial"], origin=source["id"], target=chosen["id"],
+                version="B-F1", time="2032-03-02T09:00")
+    call("fork", fork, 403, reader)
+    call("fork", dict(fork, time="bad"), 400)
+    call("fork", dict(fork, version="C-PICKER"), 409)
+    created = call("fork", fork)
+    call("fork", fork, 409)
+    for code in ("B", "C"):
+        view = call("calendar?from=2032-03-02&to=2032-03-02&trunk="+code)
+        branch, = view["feature_plans"]
+        assert branch["origin"] == source["id"] and branch["origin_trunk"] == "B"
+        assert branch["origin_version"] == source["version"] and branch["origin_stamp"] == source["stamp"]
+        assert branch["trunk"] == "C" and branch["target"] == chosen["id"] and branch["route"] == created["route"]
+    assert not call("calendar?from=2032-03-02&to=2032-03-02&trunk=A")["feature_plans"]
+    assert not call("package?id="+str(source["id"]))["groups"]
+    draft = call("preset", dict(serial=created["serial"], rows=[entry("B / xx1", "2032-03-03T09:00")]))
+    convert = dict(serial=draft["serial"], convert=draft["target"], origin=source["id"], target=chosen["id"])
+    call("fork", convert, 403, reader)
+    call("fork", dict(convert, origin=chosen["id"]), 400)
+    call("fork", dict(convert, target=draft["target"]), 400)
+    call("fork", dict(convert, origin=draft["target"], convert=source["id"]), 409)
+    assert any(n["id"] == draft["target"] for n in call("versions")["versions"])
+    result = call("fork", convert)
+    assert result["version"] == "xx1" and result["stamp"] == "2032-03-03 09:00"
+    assert not any(n["id"] == draft["target"] for n in call("versions")["versions"])
+    assert call("trace?id="+str(result["route"]))["feature"]["origin"] == source["id"]
+    standalone = call("fork", dict(serial=result["serial"], origin=source["id"], version="F-free",
+                                   forked_at="2032-03-06T08:00", branch="feature/red", subsystem="Logs"))
+    assert standalone["route"] is None
+    match, = call("search?q=feature/red")["matches"]
+    assert match["feature"] == standalone["feature"]
+    pending = call(f"trace?feature={match['feature']}")
+    assert not pending["targets"] and pending["feature"]["forked_at"] == "2032-03-06 08:00"
+    target = dict(serial=standalone["serial"], id=standalone["feature"], target=chosen["id"],
+                  revision="F-free", plan="2032-03-10T12:00", merged="2032-03-09T11:00")
+    call("target", dict(target, merged="2032-03-05T12:00"), 400)
+    merged = call("target", target)
+    call("target", dict(target, serial=merged["serial"]), 409)
+    call("route", dict(serial=merged["serial"], id=merged["route"], merged="2032-03-01",confirmed=False), 400)
+    origin_change = dict(serial=merged["serial"], id=standalone["feature"], origin=source["id"])
+    call("origin", dict(origin_change, forked_at="2032-03-10"), 400)
+    revised = call("origin", dict(origin_change, forked_at="2032-03-07"))
+    assert apply(book({FEATURES: [["", "F-free", "", "", "", "", "F-free", "2032-03-08"]]}))["updated"] == 1
+    updated = call(f"trace?feature={revised['feature']}")
+    assert updated["feature"]["forked_at"] == "2032-03-08 00:00"
+    assert updated["targets"][0]["merged"] == "2032-03-09 11:00"
+    # Corrections keep stable IDs and per-target verification, unlike a new import.
+    dest = updated["targets"][0]
+    node_patch = dict(id=dest["target"], serial=updated["serial"], version="V3.2-fix",
+                      test_plan="2032-03-12T10:00", status="联调")
+    call("node", node_patch, 403, reader)
+    saved = call("node", node_patch)
+    call("node", node_patch, 409)
+    assert saved["stamp"] == "2032-03-12 10:00"
+    call("node", dict(serial=saved["serial"], id=other["target"], packed=""), 400)
+    call("route", dict(serial=saved["serial"], id=other["id"], confirmed=True, merged=""), 400)
+    edit_feature = dict(id=standalone["feature"], serial=saved["serial"], name="补传修正",
+                        subsystem="日志", branch="fix/retry")
+    call("origin", dict(edit_feature, branch=" "), 400)
+    changed = call("origin", edit_feature)
+    call("route", dict(serial=changed["serial"], id=merged["route"], feature_test_plan="2032-03-08T10:00",
+                       plan="", merged="", planned=False, confirmed=False))
+    fixed = call(f"trace?id={merged['route']}")
+    assert fixed["feature"]["branch"] == "fix/retry" and fixed["feature"]["forked_at"] == "2032-03-08 00:00"
+    corrected = fixed["targets"][0]
+    assert corrected["version"] == "V3.2-fix" and corrected["code"] == dest["code"]
+    assert corrected["feature_test_plan"] == "2032-03-08 10:00" and not corrected["planned"]
+    assert corrected["merged"] is corrected["plan"] is None
+    common = call(trace)
+    sr_link = next(t for t in common["links"] if t["number"] == "SR-1024")
+    ticket_patch = dict(id=sr_link["ticket"], serial=common["serial"], number="SR-1024-R",
+                        title="修正描述", progress="复核中")
+    call("ticket", ticket_patch, 403, reader)
+    call("ticket", ticket_patch)
+    linked = [t for t in common["related"] if t["ticket"] == sr_link["ticket"]]
+    assert len(linked) >= 2
+    for target in linked:
+        link = next(t for t in call(f"trace?id={target['id']}")["links"] if t["ticket"] == sr_link["ticket"])
+        assert link["title"] == "修正描述" and link["number"] == "SR-1024-R" and link["progress"] == "复核中"
+        assert (link["delivery"], link["verification"]) == (target["delivery"], target["verification"])
     with app.connect() as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     admin.addheaders = [("X-Team-Org-Path", "ess/mo")]
+    assert not call("versions")["versions"]
+    call("node", dict(node_patch, serial=0), 404)
+    call("ticket", dict(ticket_patch, serial=0), 404)
+    call(f"trace?feature={result['feature']}", expected=404)
+    call("fork", dict(fork, serial=0), 404)
+    call("preset", dict(serial=0, rows=[selected]), 400)
     assert not call("calendar")["nodes"]
     isolated = call(window)
     assert not isolated["trunks"] and not isolated["nodes"] and not isolated["previous"] and not isolated["next"]

@@ -44,12 +44,15 @@ def preset_rows(rows):
         raise AppError(400, "请填写版本排期")
     result = []
     for line, row in enumerate(rows, 1):
-        if (not isinstance(row, dict) or row.keys() != {"version", "time", "feature"}
+        if (not isinstance(row, dict) or row.keys() - {"node_id"} != {"version", "time", "feature"}
                 or not isinstance(row["version"], str) or not isinstance(row["time"], str)
-                or type(row["feature"]) is not bool):
+                or type(row["feature"]) is not bool or ("node_id" in row and
+                    (row["feature"] or type(row["node_id"]) is not int or not 0 < row["node_id"] < 2**63))):
             raise AppError(400, f"第 {line} 行的版本格式不正确")
         name = row["version"].strip()
         result.append((line, {"版本号": (" " if row["feature"] else "") + name, "转测时间": row["time"].strip()}))
+        if "node_id" in row:
+            result[-1][1]["node_id"] = row["node_id"]
     return {PLAN: result}
 
 
@@ -255,7 +258,7 @@ class Importer:
         self.plan_features[version].add(feature["code"])
         links.add((target["trunk"], target["code"], feature["code"]))
 
-    def outline(self, value, time):
+    def outline(self, value, time, node_id=None):
         child = value[:1].isspace()
         if not child:
             self.parent = None
@@ -270,7 +273,16 @@ class Importer:
                 raise InvalidRow("版本号", "缩进的特性上方需要一条有效的主干版本")
             self.plan_feature(self.parent, *qualified(version), stamp)
             return f"特性 {version} · {stamp} → {self.parent['trunk']} / {self.parent['version']}"
-        target = self.plan_node(version, stamp)
+        if node_id is None:
+            target = self.plan_node(version, stamp)
+        else:
+            # Display versions can repeat even within one trunk. Never re-resolve a selection by label.
+            selected = self.conn.execute("SELECT trunk,code,version FROM rel_node WHERE org=? AND id=?",
+                                         (self.org, node_id)).fetchone()
+            if not selected or version != f"{selected['trunk']} / {selected['version']}":
+                raise InvalidRow("版本号", "所选节点与主干或版本不匹配，请重新选择")
+            key = dict(trunk=selected["trunk"], code=selected["code"])
+            target = self.put("node", key, test_plan=stamp)
         self.unique("版本号", target["id"], None)
         self.parent = target
         if self.first_target is None:
@@ -357,7 +369,7 @@ class Importer:
             return self.link_tickets(val)
         if sheet == PLAN:
             if "版本号" in row:
-                return self.outline(val("版本号", False), val("转测时间", False))
+                return self.outline(val("版本号", False), val("转测时间", False), row.get("node_id"))
             if "版本分支" in row:
                 trunk, version = val("版本分支"), val("预计转测版本")
                 stamp = timestamp(val("预计转测时间"), "预计转测时间")
@@ -400,8 +412,13 @@ class Importer:
             self.unique("子系统节点", code, revision)
             new = not self.get("feature", dict(code=code))
             origin = node("来源主干", "来源节点")["id"] if new or row.get("来源主干") or row.get("来源节点") else None
+            forked = date("实际拉出")
+            if forked and not new and self.conn.execute("""SELECT 1 FROM rel_revision v JOIN rel_route r
+                    ON r.revision=v.id AND r.org=v.org WHERE v.org=? AND v.feature=? AND r.merged<? LIMIT 1""",
+                    (self.org, self.get("feature", dict(code=code))["id"], forked)).fetchone():
+                raise InvalidRow("实际拉出", "不能晚于已有的实际合入时间")
             f = self.put("feature", dict(code=code), name=val("特性名称", new), subsystem=val("子系统", new),
-                         branch=val("分支名", new), origin=origin)
+                         branch=val("分支名", new), origin=origin, forked_at=forked)
             self.put("revision", dict(feature=f["id"], code=revision))
             return f"{code} / {revision}"
         if sheet in (SRS, ISSUES):
@@ -434,6 +451,8 @@ class Importer:
                 self.unique("目标节点", *key.values())
                 old = self.get("route", key)
                 merged = date("实际合入") or old.get("merged")
+                if merged and f.get("forked_at") and merged < f["forked_at"]:
+                    raise InvalidRow("实际合入", "不能早于特性拉出时间")
                 confirmed = flag("确认随包", old.get("confirmed", 0))
                 if confirmed and not (merged and target.get("packed")):
                     raise InvalidRow("确认随包", "需要实际合入时间与实际出包时间")

@@ -6,7 +6,7 @@ TABLES = {
         pack_plan TEXT, packed TEXT, test_plan TEXT, tested TEXT, status TEXT,
         UNIQUE(org,trunk,code), FOREIGN KEY(org,trunk) REFERENCES rel_trunk(org,code)""",
     "feature": """code TEXT NOT NULL, name TEXT NOT NULL, subsystem TEXT NOT NULL,
-        branch TEXT NOT NULL, origin INTEGER NOT NULL REFERENCES rel_node(id), UNIQUE(org,code)""",
+        branch TEXT NOT NULL, origin INTEGER NOT NULL REFERENCES rel_node(id), forked_at TEXT, UNIQUE(org,code)""",
     "revision": """feature INTEGER NOT NULL REFERENCES rel_feature(id), code TEXT NOT NULL,
         UNIQUE(org,feature,code)""",
     "route": """revision INTEGER NOT NULL REFERENCES rel_revision(id),
@@ -28,7 +28,9 @@ def ensure_release_schema(conn):
     """Repair a pre-release/partially upgraded database before opening a request snapshot."""
     expected = {"rel_"+name for name in TABLES} | {"rel_version"}
     present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'rel_*'")}
-    if expected <= present and any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)")):
+    if (expected <= present
+            and any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)"))
+            and any(r[1] == "forked_at" for r in conn.execute("PRAGMA table_info(rel_feature)"))):
         return
     # Check columns again under a writer lock. Concurrent first requests may both
     # observe a missing table, but only one of them should run ALTER TABLE.
@@ -43,6 +45,8 @@ def create_release_tables(conn):
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), {fields})""")
     if not any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)")):
         conn.execute("ALTER TABLE rel_route ADD COLUMN feature_test_plan TEXT")
+    if not any(r[1] == "forked_at" for r in conn.execute("PRAGMA table_info(rel_feature)")):
+        conn.execute("ALTER TABLE rel_feature ADD COLUMN forked_at TEXT")
     missing_serial = not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rel_version'").fetchone()
     conn.execute("""CREATE TABLE IF NOT EXISTS rel_version (
         org INTEGER PRIMARY KEY REFERENCES org_units(id), revision INTEGER NOT NULL)""")
@@ -64,3 +68,4 @@ def create_release_tables(conn):
     conn.execute("""CREATE INDEX IF NOT EXISTS rel_transfer_date ON rel_node(
         org,coalesce(test_plan,tested,packed,pack_plan))""")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_origin ON rel_feature(org,origin)")
+    conn.execute("CREATE INDEX IF NOT EXISTS rel_ticket_links ON rel_link(org,ticket,route)")
