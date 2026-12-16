@@ -201,3 +201,37 @@
 #releases :is(.rl-error,.rl-alert) { color:#ae2834; }
 #releases .rl-report { max-height:42dvh; overflow:auto; }
 #releases .rl-report p { padding:5px; border-bottom:1px solid var(--rl-rule); font-size:13px; }
+#releases dialog:has(.rl-preset) { width:min(720px,94vw); }
+#releases form.rl-preset { border:0; background:white; padding:0; margin:0; gap:12px; }
+#releases .rl-preset p { color:var(--rl-muted); }
+#releases .rl-entry {
+  display:grid; grid-template-columns:76px minmax(0,1fr) 218px 32px;
+  align-items:center; gap:10px; padding:8px 12px;
+}
+#releases .rl-preset .rl-head { color:var(--rl-muted); font-size:13px; padding-block:0; }
+#releases .rl-groups { max-height:52dvh; overflow-y:auto; display:grid; gap:12px; }
+#releases .rl-group { border:1px solid var(--rl-rule); border-radius:8px; background:white; }
+#releases .rl-group .rl-entry:first-child { background:#eff4ff; border-radius:7px 7px 0 0; padding-block:12px; }
+#releases .rl-group .rl-entry > span { color:#284cb6; font-size:13px; font-weight:600; }
+#releases .rl-group .rl-entry.rl-child > span { padding-left:28px; color:#08776f; position:relative; }
+#releases .rl-child > span::before {
+  content:""; position:absolute; left:10px; top:-17px; width:12px; height:26px;
+  border-left:1px solid #9fb3ce; border-bottom:1px solid #9fb3ce; border-radius:0 0 0 6px;
+}
+#releases .rl-preset .rl-entry input { width:100%; min-width:0; min-height:36px; font-size:14px; }
+#releases .rl-preset .rl-entry input[readonly] { color:var(--rl-muted); background:#f8faff; }
+#releases .rl-preset .rl-entry button { width:30px; padding:0; background:none; color:var(--rl-muted); border:none; font-size:18px; }
+#releases .rl-preset .rl-entry button:hover { background:#fff0f0; color:#ae2834; }
+#releases .rl-group [data-add-feature] { margin:8px 12px 13px 40px; }
+#releases .rl-preset .rl-row { padding-top:12px; border-top:1px solid var(--rl-rule); }
+#releases .rl-preset [data-add-main] { justify-self:start; }
+#releases .rl-groups .rl-group:only-child .rl-entry:first-child [data-remove] { display:none; }
+#releases .rl-sample { border-radius:7px; border:1px solid var(--rl-rule); overflow:hidden; }
+#releases .rl-sample tr:last-child td { border:0; }
+#releases .rl-sample td:first-child { font-weight:600; color:#274bb9; }
+#releases .rl-sample td.rl-indent { padding-left:38px; font-weight:500; color:#08776f; }
+#releases .rl-partners .rl-tag { color:#2548ba; background:#edf3ff; }
+@media (max-width:1240px) {
+  #releases .rl-bar:has([data-preset]) .rl-find { order:1; flex-basis:100%; max-width:none; }
+  #releases .rl-bar [data-strategy] { margin-left:auto; }
+}

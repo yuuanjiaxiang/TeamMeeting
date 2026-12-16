@@ -1,22 +1,25 @@
 """Check the release UI's HTTP contract against an isolated Team Loop database."""
 import base64
 from concurrent.futures import ThreadPoolExecutor
+import io
 import os
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 from forum_smoke_test import ROOT, start_server, login, request_json
 
 
 def exercise(base, app):
-    from team_loop.release_excel import workbook, read_workbook, PLAN, NODES, ROUTES
+    from team_loop.release_excel import workbook, read_workbook, PLAN, NODES, ROUTES, TICKETS
     from team_loop.release_example import example
     admin = login(base, "admin", "admin123")
     reader = login(base, "user", "user123")
 
     def call(path, data=None, expected=200, who=admin):
-        method = "GET" if data is None else ("POST" if path in ("preview", "apply") else "PATCH")
+        method = "GET" if data is None else ("POST" if path in ("preview", "apply", "preset") else "PATCH")
         return request_json(who, base+"/api/releases/"+path, method, data, expected)
 
     def apply(payload):
@@ -27,10 +30,29 @@ def exercise(base, app):
     def book(data, *, legacy=False):
         return {"file": base64.b64encode(workbook(data, legacy_plan=legacy)).decode()}
 
+    def simple_file(data, columns):
+        # Simulate a hand-built Sheet1 without styles or optional trailing columns.
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(workbook(data))) as source, zipfile.ZipFile(out, "w") as dest:
+            for name in source.namelist():
+                raw = source.read(name)
+                if name == "xl/workbook.xml":
+                    raw = raw.replace(next(iter(data)).encode(), b"Sheet1")
+                elif name == "xl/worksheets/sheet1.xml":
+                    sheet = ET.fromstring(raw)
+                    header = sheet.find(".//{*}row")
+                    del header[columns:]
+                    for row, values in zip(sheet.findall(".//{*}row")[1:], next(iter(data.values()))):
+                        row[0].attrib.pop("s")
+                        row[0].find(".//{*}t").text = values[0]
+                    raw = ET.tostring(sheet, encoding="utf-8")
+                dest.writestr(name, raw)
+        return {"file": base64.b64encode(out.getvalue()).decode()}
+
     # Simulate a database restored from before version management existed, while
     # the service is already running. Exercise concurrent cold reads before any import.
     with app.connect() as db:
-        for table in ("version", "link", "ticket", "route", "revision", "feature", "node", "trunk", "strategy"):
+        for table in ("version", "pair", "link", "ticket", "route", "revision", "feature", "node", "trunk", "strategy"):
             db.execute("DROP TABLE rel_"+table)
     with ThreadPoolExecutor(max_workers=4) as pool:
         calendars = list(pool.map(lambda _: call("calendar", who=reader), range(4)))
@@ -40,8 +62,18 @@ def exercise(base, app):
     template = call("template?sample=1")
     downloaded = read_workbook(base64.b64decode(template["file"]))
     assert list(downloaded) == [PLAN]
-    assert list(downloaded[PLAN][0][1]) == ["主干分支版本号", "主干转测时间", "特性分支版本号", "特性转测时间"]
+    assert list(downloaded[PLAN][0][1]) == ["版本号", "转测时间"]
+    assert [row["版本号"].startswith(" ") for _, row in downloaded[PLAN]] == [False, True, False, True, True, False]
     assert not call("preview", template)["invalid"]
+    tickets = call("template?kind=tickets&sample=1")
+    assert read_workbook(base64.b64decode(call("template?kind=tickets")["file"])) == {TICKETS: []}
+    assert list(read_workbook(base64.b64decode(tickets["file"]))) == [TICKETS]
+    call("template?kind=tickets", expected=403, who=reader)
+    call("preview", dict(tickets, kind="plan"), 400)
+    call("preview", dict(template, kind="tickets"), 400)
+    assert call("preview", tickets)["invalid"] == 3
+    orphan = book({PLAN: [["  F1", "2026-12-01"]]})
+    assert call("preview", orphan)["errors"][0][:3] == [PLAN, 2, "版本号"]
     call("template", expected=403, who=reader)
     sample = book(example())
     preview = call("preview", sample)
@@ -227,6 +259,58 @@ def exercise(base, app):
     assert apply(mixed)["unchanged"] == 3
     assert {m["code"] for m in call("search?q=D03")["matches"]} == {"F-101"}
     assert len(call("calendar?year=2029")["nodes"]) == 2
+    # Direct entry shares the plan importer. Invalid children roll back the entire draft.
+    def entry(version, time, feature=False):
+        return dict(version=version, time=time, feature=feature)
+    serial = call("calendar")["serial"]
+    draft = dict(serial=serial, rows=[entry("WEB", "2030-03-10T15:30"), entry("WEB-F", "2030-03-05T12:00", True)])
+    call("preset", draft, 403, reader)
+    call("preset", dict(draft, rows=[]), 400)
+    call("preset", dict(draft, rows=[draft["rows"][1]]), 400)
+    call("preset", dict(draft, rows=draft["rows"] + [entry("Other", "bad", True)]), 400)
+    assert not call("search?q=WEB")["matches"]
+    assert call("preset", draft)["created"] == 2
+    call("preset", draft, 409)
+    assert call("preset", dict(draft, serial=serial+1))["unchanged"] == 2
+    manual = call("calendar?year=2030")
+    assert len(manual["nodes"]) == len(manual["feature_plans"]) == 1
+    assert manual["feature_plans"][0]["target"] == manual["nodes"][0]["id"]
+    assert apply(book({PLAN: [["WEB", "2030-03-10 15:30"], ["  WEB-F", "2030-03-06"]]}))["updated"] == 1
+    # Existing pairs, unknown or ambiguous versions, and different delivery targets.
+    assert not call("preview", book({TICKETS: [["F01", "SR-X", "DI-X"]]}))["token"]
+    pair = book({TICKETS: [["F01", "SR-X", "DI-X", "M01"], ["F01", "SR-X", "DI-Y", "M01"],
+                           ["F01", "SR-X", "", "M02"], ["F02", "", "DI-Y"]]})
+    assert apply(pair)["created"] == 4
+    assert apply(pair)["unchanged"] == 4
+    grouped = call("trace?id="+str(features[0]["route"]))
+    assert len(grouped["pairs"]) == 2 and len(grouped["links"]) == 3
+    assert len({p["sr_link"] for p in grouped["pairs"]}) == 1
+    assert not call("trace?id="+str(grouped["targets"][1]["id"]))["pairs"]
+    assert call(f"package?id={m1['id']}")["counts"] == {"sr": 1, "issues": 2}
+    preserved = book({TICKETS: [["D02", "SR-1024", "DI-108", "B / V11"]]})
+    assert apply(preserved)["created"] == 1
+    assert call(trace)["links"][0]["delivery"] == "已交付"
+    assert len(call(trace)["pairs"]) == 1
+    assert not call("trace?id="+str(other["id"]))["pairs"]
+    assert call("preview", book({TICKETS: [["WEB-F", "", ""]]}))["invalid"] == 1
+    assert apply(dict(template, kind="plan"))["created"] == 6
+    assert apply(dict(tickets, kind="tickets"))["created"] == 3
+    assert apply(tickets)["unchanged"] == 3
+    plain = simple_file({PLAN: [["P1", "2030-10-01"], ["  P1-A", "2030-09-29"],
+                                ["　P1-B", "2030-09-27"], ["\tP1-C", "2030-09-26"]]}, 2)
+    assert apply(plain)["created"] == 4
+    assert len(call("calendar?from=2030-09-25&to=2030-09-30")["feature_plans"]) == 3
+    short = simple_file({TICKETS: [["P1-A", "SR-020", "DI-020"]]}, 3)
+    assert apply(short)["created"] == 1
+    assert apply(short)["unchanged"] == 1
+    named = book({TICKETS: [["P1-B", "来源A / SR-003", "DI-003"],
+                           ["P1-B", "SR-003", "DI-004", "", "第二行补标题"]]})
+    assert apply(named)["created"] == 2
+    assert apply(named)["unchanged"] == 2
+    assert len(call("search?q=SR-003")["matches"]) == 1
+    detail = call("trace?id="+str(call("search?q=SR-003")["matches"][0]["route"]))
+    assert detail["links"][0]["source"] == "来源A" and detail["links"][0]["title"] == "第二行补标题"
+    assert len(detail["pairs"]) == 2
     with app.connect() as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     admin.addheaders = [("X-Team-Org-Path", "ess/mo")]
@@ -235,6 +319,8 @@ def exercise(base, app):
     assert not isolated["trunks"] and not isolated["nodes"] and not isolated["previous"] and not isolated["next"]
     isolated_year = call("calendar?year=2028")
     assert isolated_year["trunks"] == isolated_year["nodes"] == isolated_year["feature_plans"] == []
+    assert call("preview", tickets)["invalid"] == 3
+    assert not call("search?q=SR-X")["matches"]
     call("trace?id="+str(features[0]["route"]), expected=404)
     call("branches?id="+str(b["id"]), expected=404)
     call(trace, expected=404)

@@ -274,9 +274,11 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | GET branches?id=节点ID | 当前团队从该节点拉出或排期至该节点的特性。已排期的关联同时返回 route、revision、feature_test_plan。同一特性多个版本分行显示，日历的 branches 按特性去重 |
 | GET package?id=节点ID&scope=plan&sub=子系统&page=1 | plan / actual / missing，子系统和页码可选，每页 12 条，工单数按范围去重 |
 | GET search?q=关键字 | 跨年查节点、分支、子系统版本、SR 与问题单 |
-| GET trace?id=交付记录ID 或 trace?feature=特性ID | 单个特性及其目标列表；指定交付记录另含该目标的工单与其他关联 |
-| GET template?sample=1 | Base64 单表「预计转测版本」示例，省略 sample 为空模板。列序为主干分支版本号、主干转测时间、特性分支版本号、特性转测时间。预览和导入兼容旧版三列排期表及六表明细 |
-| POST preview、apply | 文件或工单 JSON 两阶段导入，详见[约定与示例](RELEASES.md) |
+| GET trace?id=交付记录ID 或 trace?feature=特性ID | 单个特性及其目标列表；指定交付记录另含该目标的工单、其他关联和 pairs，sr_link 与 issue_link 分别对应 links 内的记录 ID |
+| GET template?kind=plan&sample=1 | Base64 单表「预计转测版本」示例，省略 sample 为空模板。默认 kind 为 plan，列序为版本号、转测时间，主干顶格，特性缩进 |
+| GET template?kind=tickets&sample=1 | 独立工单关联模板或示例，列序为特性版本号、SR编号、问题单号、主干版本号、SR描述、问题单标题 |
+| POST preset | 提交 serial 和有序 rows，每行含字符串 version、time 及布尔值 feature。false 建立主干，true 归入上一个主干。一次保存整批，返回首个主干的 target 和新 serial。冲突返回 409 |
+| POST preview、apply | 文件或工单 JSON 两阶段导入。file 可附 kind 指定 plan 或 tickets。兼容旧三列、四列和六表明细，详见[约定与示例](RELEASES.md) |
 | PATCH route、sr、strategy | 合入记录 id 和 confirmed（可附 plan、merged）；SR 关联 id 和 strategy、verification、verified_node、delivery、evidence；添加策略 name |
 
 ## 四张地图

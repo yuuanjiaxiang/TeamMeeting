@@ -18,6 +18,8 @@ TABLES = {
     "link": """ticket INTEGER NOT NULL REFERENCES rel_ticket(id), route INTEGER NOT NULL REFERENCES rel_route(id),
         strategy TEXT, verification TEXT, delivery TEXT, verified_at INTEGER REFERENCES rel_node(id),
         delivered_at INTEGER REFERENCES rel_node(id), evidence TEXT, UNIQUE(org,ticket,route)""",
+    "pair": """sr_link INTEGER NOT NULL REFERENCES rel_link(id), issue_link INTEGER NOT NULL REFERENCES rel_link(id),
+        UNIQUE(org,sr_link,issue_link)""",
     "strategy": "name TEXT NOT NULL, UNIQUE(org,name)",
 }
 
@@ -52,6 +54,7 @@ def create_release_tables(conn):
             (SELECT org FROM rel_node UNION SELECT org FROM rel_strategy)""")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_package ON rel_route(org,target,confirmed,planned)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_route_links ON rel_link(org,route,ticket)")
+    conn.execute("CREATE INDEX IF NOT EXISTS rel_ticket_number ON rel_ticket(org,kind,number)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_calendar ON rel_node(org,pack_plan,packed)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_plan_key ON rel_node(org,trunk,version)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_main_version ON rel_node(org,version)")

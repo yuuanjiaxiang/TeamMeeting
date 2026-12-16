@@ -138,7 +138,11 @@ def trace(db, org, query):
         JOIN rel_route r ON r.id=l.route JOIN rel_node n ON n.id=r.target
         JOIN rel_revision v ON v.id=r.revision JOIN rel_feature f ON f.id=v.feature
         WHERE current.org=? AND current.route=? ORDER BY n.trunk,n.version""", (org, route["id"])))
-    return dict(feature=dict(f), revisions=revisions, targets=targets, links=links, related=related)
+    pairs = rows_to_list(db.execute("""SELECT p.sr_link, p.issue_link FROM rel_pair p
+        JOIN rel_link s ON s.org=p.org AND s.id=p.sr_link
+        JOIN rel_link i ON i.org=p.org AND i.id=p.issue_link AND i.route=s.route
+        WHERE p.org=? AND s.route=?""", (org, route["id"])))
+    return dict(feature=dict(f), revisions=revisions, targets=targets, links=links, related=related, pairs=pairs)
 
 
 def search(db, org, query):

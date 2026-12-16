@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .common import AppError
-from .release_excel import PLAN, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES, SHEETS, MAX_ROWS
+from .release_excel import PLAN, TICKETS, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES, SHEETS, MAX_ROWS
 
 METHODS = ("UT", "IT", "台架验证", "整机验证")
 VERIFY = ("未验证", "验证中", "已验证")
@@ -37,6 +37,26 @@ def feed_rows(data):
 
 def methods(conn, org):
     return [*METHODS, *(r[0] for r in conn.execute("SELECT name FROM rel_strategy WHERE org=? ORDER BY id", (org,)))]
+
+
+def preset_rows(rows):
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ROWS:
+        raise AppError(400, "请填写版本排期")
+    result = []
+    for line, row in enumerate(rows, 1):
+        if (not isinstance(row, dict) or row.keys() != {"version", "time", "feature"}
+                or not isinstance(row["version"], str) or not isinstance(row["time"], str)
+                or type(row["feature"]) is not bool):
+            raise AppError(400, f"第 {line} 行的版本格式不正确")
+        name = row["version"].strip()
+        result.append((line, {"版本号": (" " if row["feature"] else "") + name, "转测时间": row["time"].strip()}))
+    return {PLAN: result}
+
+
+def qualified(value):
+    """Split only the explicit 'code / version' notation, not Git branch paths."""
+    code, _, version = value.rpartition(" / ")
+    return code.strip() or None, version.strip()
 
 
 class InvalidRow(Exception):
@@ -93,6 +113,9 @@ class Importer:
         self.plan_nodes = defaultdict(set)
         self.plan_features = defaultdict(set)
         self.plan_links = defaultdict(set)
+        self.ticket_sources = defaultdict(set)
+        self.parent = None
+        self.first_target = None
         self.allowed = methods(conn, org)
         self.report = dict(created=0, updated=0, unchanged=0, invalid=0, errors=[], changes=[])
 
@@ -121,6 +144,9 @@ class Importer:
         prior.update(fields)
         if not old:
             data = dict(org=self.org, **identity, **fields)
+            if table == "ticket":
+                # A later row may supply the optional title for this same ticket.
+                data.setdefault("title", identity["number"])
             pk = -len(self.cache)
             if self.apply:
                 sql = f"INSERT INTO rel_{table} ({','.join(data)}) VALUES ({','.join('?' for _ in data)})"
@@ -229,12 +255,87 @@ class Importer:
         self.plan_features[version].add(feature["code"])
         links.add((target["trunk"], target["code"], feature["code"]))
 
+    def outline(self, value, time):
+        child = value[:1].isspace()
+        if not child:
+            self.parent = None
+        version = value.strip()
+        if not version:
+            raise InvalidRow("版本号", "不能为空")
+        if not time:
+            raise InvalidRow("转测时间", "不能为空")
+        stamp = timestamp(time, "转测时间")
+        if child:
+            if self.parent is None:
+                raise InvalidRow("版本号", "缩进的特性上方需要一条有效的主干版本")
+            self.plan_feature(self.parent, *qualified(version), stamp)
+            return f"特性 {version} · {stamp} → {self.parent['trunk']} / {self.parent['version']}"
+        target = self.plan_node(version, stamp)
+        self.unique("版本号", target["id"], None)
+        self.parent = target
+        if self.first_target is None:
+            self.first_target = target["id"]
+        return f"主干 {target['trunk']} / {target['version']} · {stamp}"
+
+    def ticket_route(self, version, main):
+        code, revision = qualified(version)
+        trunk, package = qualified(main)
+        rows = self.conn.execute("""SELECT r.id,n.trunk,n.version
+            FROM rel_revision v JOIN rel_feature f ON f.id=v.feature AND f.org=v.org
+            JOIN rel_route r ON r.revision=v.id AND r.org=v.org
+            JOIN rel_node n ON n.id=r.target AND n.org=r.org
+            WHERE v.org=? AND v.code=? AND (? IS NULL OR f.code=?)
+            AND (?='' OR n.version=?) AND (? IS NULL OR n.trunk=?) LIMIT 2""",
+            (self.org, revision, code, code, package, package, trunk, trunk)).fetchall()
+        if not rows:
+            raise InvalidRow("特性版本号", "找不到对应的特性和目标包，请先预设或导入版本")
+        if len(rows) > 1:
+            raise InvalidRow("主干版本号", "有多个关联，请补充主干版本号，同名时用「编码 / 版本号」区分")
+        return rows[0]
+
+    def ticket_link(self, route, kind, number, title):
+        # Preserve the original source and verification history of known tickets.
+        source, sep, value = number.partition(" / ")
+        if sep:
+            source, number = source.strip(), value.strip()
+        else:
+            matches = {r[0] for r in self.conn.execute(
+                "SELECT source FROM rel_ticket WHERE org=? AND kind=? AND number=? LIMIT 2",
+                (self.org, kind, number))}
+            matches.update(self.ticket_sources[kind, number])
+            if len(matches) > 1:
+                raise InvalidRow("SR编号" if kind == "sr" else "问题单号", "存在多个来源，请用「来源 / 编号」区分")
+            source = matches.pop() if matches else ("研发" if kind == "sr" else "DTS")
+        self.ticket_sources[kind, number].add(source)
+        key = dict(kind=kind, source=source, number=number)
+        ticket = self.put("ticket", key, title=title)
+        return self.put("link", dict(ticket=ticket["id"], route=route))["id"]
+
+    def link_tickets(self, val):
+        version = val("特性版本号")
+        sr, issue = val("SR编号", False), val("问题单号", False)
+        if not (sr or issue):
+            raise InvalidRow("SR编号", "请至少填写一个 SR 编号或问题单号")
+        sr_title, issue_title = val("SR描述", False), val("问题单标题", False)
+        if (sr_title and not sr) or (issue_title and not issue):
+            raise InvalidRow("SR编号" if not sr else "问题单号", "填写描述或标题时请同时填写编号")
+        route = self.ticket_route(version, val("主干版本号", False))
+        sr_link = self.ticket_link(route["id"], "sr", sr, sr_title) if sr else None
+        issue_link = self.ticket_link(route["id"], "issue", issue, issue_title) if issue else None
+        self.unique("工单关联", route["id"], sr_link, issue_link)
+        if sr_link and issue_link:
+            self.put("pair", dict(sr_link=sr_link, issue_link=issue_link))
+        tickets = " ↔ ".join(n for n in (sr, issue) if n)
+        return f"{tickets} → {version} · {route['trunk']} / {route['version']}"
+
     def process(self, sheet, row):
         def val(field, required=True):
             s = row.get(field, "")
             if required and not s:
                 raise InvalidRow(field, "不能为空")
-            if len(s) > (1024 if field in ("描述", "证据链接", "标题") else 160):
+            limit = 1024 if field in ("描述", "证据链接", "标题", "SR描述", "问题单标题") else 160
+            parts = s.strip().split(" / ", 1) if field in ("版本号", "特性版本号", "主干版本号") else (s,)
+            if any(len(part) > limit for part in parts):
                 raise InvalidRow(field, "内容过长")
             return s
 
@@ -252,7 +353,11 @@ class Importer:
         def node(t, n):
             return self.lookup("node", n, trunk=val(t), code=val(n))
 
+        if sheet == TICKETS:
+            return self.link_tickets(val)
         if sheet == PLAN:
+            if "版本号" in row:
+                return self.outline(val("版本号", False), val("转测时间", False))
             if "版本分支" in row:
                 trunk, version = val("版本分支"), val("预计转测版本")
                 stamp = timestamp(val("预计转测时间"), "预计转测时间")
@@ -263,10 +368,7 @@ class Importer:
             stamp = timestamp(val("主干转测时间"), "主干转测时间")
             feature = val("特性分支版本号", bool(row.get("特性转测时间")))
             feature_stamp = timestamp(val("特性转测时间"), "特性转测时间") if feature else None
-            ref = None
-            if feature:
-                code, _, revision = feature.rpartition(" / ")
-                ref = (code.strip() or None, revision.strip())
+            ref = qualified(feature) if feature else None
             target = self.plan_node(version, stamp, feature=ref)
             label = f"{target['trunk']} / {target['version']} · {stamp}"
             if ref:
@@ -373,5 +475,8 @@ class Importer:
                 except InvalidRow as exc:
                     self.report["invalid"] += 1
                     if len(self.report["errors"]) < 100:
-                        self.report["errors"].append([sheet, line, *exc.args])
+                        field, message = exc.args
+                        if sheet == PLAN and "版本号" in row:
+                            field = "转测时间" if "时间" in field else "版本号"
+                        self.report["errors"].append([sheet, line, field, message])
         return self.report

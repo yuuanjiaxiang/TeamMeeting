@@ -219,6 +219,8 @@ python scripts\db_snapshot.py `
 
 启动时由 `team_loop/release_schema.py` 增量创建 `rel_*` 表和索引，全部按组织 ID 隔离。`rel_trunk → rel_node` 定位整机节点。`rel_feature.origin` 指向来源，新排期中首次创建的特性以首次关联的主干节点为起点。`rel_revision → rel_route.target` 定位目标包。工单基本信息在 `rel_ticket`，每个关联及独立验证和交付状态在 `rel_link`。策略扩展保存在 `rel_strategy`。
 
+`rel_pair` 的 `sr_link` 和 `issue_link` 分别引用同一团队、同一交付记录下的两条 `rel_link`。同一对关联只保存一次。启动或首次读取时自动补建新表。历史记录只保留已有的工单关联，系统不会推断同包内的所有 SR 和问题单都互有关联。
+
 `rel_version` 保存并发写入所需的团队修订号。版本接口在开始业务事务前检查版本表和特性转测字段，缺失时加写锁补建。重建修订号表时为已有版本数据的团队生成新修订号，旧预览需重新提交。补建表结构无法找回丢失的业务数据，恢复时仍应使用完整备份。
 
 ## 四张地图与恢复

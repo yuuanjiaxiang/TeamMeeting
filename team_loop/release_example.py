@@ -1,7 +1,7 @@
 """Optional example workbook. Only explicit imports create live data."""
 from datetime import date, timedelta
 
-from .release_excel import PLAN, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES
+from .release_excel import PLAN, TICKETS, TRUNKS, NODES, FEATURES, ROUTES, SRS, ISSUES
 
 
 def plan_example():
@@ -10,10 +10,20 @@ def plan_example():
         return f"{today + timedelta(days=offset)} {hour}:00"
 
     return {PLAN: [
-        ["V1.0", stamp(-14, "09"), "V1.0-F01", stamp(-18, "10")],
-        ["V1.1", stamp(7, "09"), "V1.1-F01", stamp(-2, "14")],
-        ["V1.1", stamp(7, "09"), "V1.1-F02", stamp(3, "10")],
-        ["V1.2", stamp(28, "09"), "", ""],
+        ["V1.0", stamp(-14, "09")],
+        ["  V1.0-F01", stamp(-18, "10")],
+        ["V1.1", stamp(7, "09")],
+        ["  V1.1-F01", stamp(-2, "14")],
+        ["  V1.1-F02", stamp(3, "10")],
+        ["V1.2", stamp(28, "09")],
+    ]}
+
+
+def ticket_example():
+    return {TICKETS: [
+        ["V1.1-F01", "SR-001", "DI-001", "V1.1", "同步离线记录", "重连后记录缺失"],
+        ["V1.1-F01", "SR-001", "DI-002", "", "", "重复同步"],
+        ["V1.1-F02", "SR-002", "", "", "支持批量导出", ""],
     ]}
 
 

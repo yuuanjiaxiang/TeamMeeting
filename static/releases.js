@@ -1,4 +1,5 @@
 import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261216-calendar";
+import { changeRows, importPanel, presetForm, presetRows } from "./release-planning.js";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
@@ -68,7 +69,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <select aria-label="版本分支" data-trunk><option value="">全部分支</option></select>
         <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、分支、特性、SR 或问题单号"><div class="rl-results"></div></div>
         ${editable() ? '<button data-strategy>验证策略</button>' : ""}
-        ${canImport() ? `<button data-download="0">下载模板</button><button class="rl-primary" data-import>导入 Excel</button>` : ""}
+        ${canImport() ? `<button data-import="plan">导入排期</button><button data-import="tickets">导入工单关联</button>
+          <button class="rl-primary" data-preset>＋ 预设版本</button>` : ""}
       </header>
       <div class="rl-controls">
         <button data-step="-1" aria-label="上一时段" title="上一时段">‹</button>
@@ -212,7 +214,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     }
     $(".rl-detail").innerHTML = `<div class="rl-summary">
       <h2>${label(node)} <small>${node.code===node.version?"":e(node.code)+" · "}${e(node.status || (node.tested ? "已转测" : node.packed ? "已出包" : "计划中"))}</small></h2>
-      ${schedule(node)}</div><div class="rl-list"></div>`;
+      ${schedule(node)}${canImport() ? '<button data-edit-plan>调整排期</button>' : ""}</div><div class="rl-list"></div>`;
     await list();
   }
 
@@ -243,11 +245,13 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       ${page} / ${pages}<button data-page-no="${page+1}" ${page===pages?"disabled":""}>下一页</button></footer></div>`;
   }
 
-  function ticket(link, route, related) {
+  function ticket(link, route, related, partners) {
     const sr = link.kind === "sr";
     const peers = related.filter(x => x.ticket === link.ticket && x.id !== route.id);
     return `<article><div class="rl-row"><b>${e(link.source)} · ${e(link.number)}</b><small>${e(link.progress || "暂无进展")}</small></div>
-      <p>${e(link.title)}</p>
+      ${link.title === link.number ? "" : `<p>${e(link.title)}</p>`}
+      ${partners?.length ? `<div class="rl-wrap rl-partners"><small>${sr ? "关联问题单" : "关联 SR"}</small>
+        ${partners.map(number=>`<span class="rl-tag">${e(number)}</span>`).join("")}</div>` : ""}
       ${sr ? `<div class="rl-wrap"><span class="rl-tag">${e(link.strategy || "策略待定")}</span>
         <span>${e(link.verification || "未验证")} ${e(link.verified_node || "")}</span>
         <span>${e(link.delivery || "未交付")} ${e(link.delivered_node || "")}</span>
@@ -291,6 +295,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!r) return show(title, graph+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
     const sr = links.filter(x => x.kind === "sr");
     const issues = links.filter(x => x.kind === "issue");
+    const numbers = new Map(links.map(l=>[l.id,l.number]));
+    const partners = new Map();
+    for (const {sr_link,issue_link} of data.pairs || []) {
+      for (const [a,b] of [[sr_link,issue_link],[issue_link,sr_link]]) {
+        if (!partners.has(a)) partners.set(a,[]);
+        partners.get(a).push(numbers.get(b));
+      }
+    }
     show(title, graph+`
       <div class="rl-row"><h3>${label(r)}${r.code===r.version ? "" : " · "+e(r.code)}</h3>
         <button data-jump="${r.target}" data-stamp="${r.stamp.slice(0,10)}">查看整机包</button></div>
@@ -302,7 +314,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <label><input type="checkbox" name="confirmed" ${r.confirmed ? "checked" : ""} ${!r.packed ? "disabled" : ""}>确认随包${!r.packed ? "（待实际出包）" : ""}</label>
         <button class="rl-primary">保存合入记录</button></form></details>` : ""}
       ${[["SR",sr],["问题单",issues]].map(([name, records]) => `<h3>${name} · ${records.length}</h3>
-        ${records.map(l => ticket(l, r, related)).join("")}`).join("")}`, true);
+        ${records.map(l => ticket(l, r, related, partners.get(l.id))).join("")}`).join("")}`, true);
   }
 
   function hideSearch() {
@@ -323,22 +335,43 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       || "<small>未找到对应版本或关联记录</small>";
   }
 
-  async function download(sample) {
+  async function editPlan() {
+    const g = generation, current = node;
+    const data = await api(base+"branches?"+query({id:current.id}));
+    if (!alive(g) || current !== node || $("dialog[open]")) return;
+    requireLists(data,"特性分支","branches");
+    if (data.serial !== calendar.serial) return load();
+    const features = data.branches.filter(f=>f.feature_test_plan);
+    show("调整排期",presetForm(e,current.trunk,current,features));
+  }
+
+  async function download(sample,kind="plan") {
     const g = generation;
-    const data = await api(base+"template?sample="+sample);
+    const data = await api(base+"template?"+query({sample,kind}));
     if (!alive(g)) return;
     const a = document.createElement("a");
     a.href = "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,"+data.file;
-    a.download = sample === "1" ? "预计转测示例.xlsx" : "预计转测版本模板.xlsx";
+    a.download = (kind==="tickets" ? "工单关联" : "预计转测版本")+(sample==="1" ? "示例" : "模板")+".xlsx";
     a.click();
   }
 
-  async function upload(file) {
+  async function upload(file, kind) {
     if (!file) return;
     if (file.size > 8*1024*1024) throw new Error("文件超过 8 MB，请分批导入");
     const g = generation;
     const request = ++traceSeq;
+    preview = null;
     show("导入预览", "正在校验工作簿…");
+    try {
+      await previewFile(file,kind,g,request);
+    } catch (err) {
+      if (!alive(g) || traceSeq !== request) return;
+      show(kind==="tickets" ? "导入工单关联" : "导入排期",importPanel(kind));
+      throw err;
+    }
+  }
+
+  async function previewFile(file, kind, g, request) {
     const encoded = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result.split(",")[1]);
@@ -346,27 +379,28 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       reader.readAsDataURL(file);
     });
     if (!alive(g) || traceSeq !== request) return;
-    const report = await api(base+"preview", {method:"POST",body:JSON.stringify({file:encoded})});
+    const report = await api(base+"preview", {method:"POST",body:JSON.stringify({file:encoded,kind})});
     if (!alive(g) || traceSeq !== request) return;
     requireLists(report,"导入预览","errors","changes");
-    preview = {file:encoded, token:report.token};
+    preview = {file:encoded, kind, token:report.token};
     const {created, updated, unchanged, invalid, errors, changes} = report;
-    show("导入预览", `<b>${e(file.name)}</b>
+    show(kind==="tickets" ? "工单关联预览" : "排期预览", `<b>${e(file.name)}</b>
       <p>新增 ${created}　更新 ${updated}　不变 ${unchanged}　错误 ${invalid}</p>
       <div class="rl-report">${errors.map(([sheet,line,field,msg]) =>
         `<p class="rl-error">${e(sheet)} · 第 ${line} 行 · ${e(field)}：${e(msg)}</p>`).join("")}
       ${changes.map(([sheet,line,name,op]) => `<p>${op === "created" ? "新增" : "更新"} · ${e(sheet)} · 第 ${line} 行　${e(name)}</p>`).join("")}</div>
       <small>最多列出 100 条错误及 50 条变化。空白项不覆盖原值。</small>
-      <footer class="rl-row"><button data-close>取消</button>
-        <button data-apply class="rl-primary" ${invalid || !(created+updated) ? "disabled" : ""}>确认导入</button></footer>`);
+      <footer class="rl-row"><input type="file" data-kind="${kind}" accept=".xlsx" hidden><button data-choose>重新选择文件</button>
+        <button data-apply class="rl-primary" ${!report.token || invalid || !(created+updated) ? "disabled" : ""}>确认导入</button></footer>`);
   }
 
   async function write(op, body) {
     const g = generation, current = traceId, seq = traceSeq;
-    const result = await api(base+op, {method:op === "apply" ? "POST" : "PATCH", body:JSON.stringify(body)});
+    const result = await api(base+op, {method:["apply","preset"].includes(op) ? "POST" : "PATCH", body:JSON.stringify(body)});
     if (!alive(g)) return;
     invalidate();
     toast(op === "apply" ? `导入成功：新增 ${result.created}，更新 ${result.updated}` : "已保存");
+    if (op === "preset") return load(body.rows[0].time.slice(0,10),result.target);
     const reopen = current && seq === traceSeq;
     await load();
     if (reopen && alive(g+1)) await trace(current);
@@ -402,13 +436,11 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       `<span class="rl-tag">${e(v)}</span>`).join("")}</div>
       <form data-op="strategy"><label>新增策略<input name="name" maxlength="32" required></label>
       <button class="rl-primary">添加策略</button></form>`);
-    if ("download" in d) return download(d.download);
-    if ("import" in d) return show("导入 Excel",`<p>每行填写主干分支版本号、主干转测时间、特性分支版本号和特性转测时间。</p>
-      <p>同一行自动关联。一个主干有多个特性时分行填写，主干版本和时间保持一致。只排主干时后两列留空。</p>
-      <p>相同分支和版本再次导入时只更新预计时间。</p>
-      <small>支持 .xlsx，最大 8 MB。兼容旧版三列排期表和六表明细。</small>
-      <div class="rl-wrap"><button data-download="0">下载模板</button><button data-download="1">下载转测示例</button>
-      <input type="file" accept=".xlsx" hidden><button class="rl-primary" data-choose>选择文件并预览</button></div>`);
+    if ("preset" in d && calendar) return show("预设版本",presetForm(e,trunk));
+    if ("editPlan" in d) return editPlan();
+    if ("addFeature" in d || "addMain" in d || "remove" in d) return changeRows(btn,e);
+    if ("download" in d) return download(d.download,d.kind);
+    if ("import" in d) return show(d.import==="tickets" ? "导入工单关联" : "导入排期",importPanel(d.import));
     if ("choose" in d) return $('input[type="file"]').click();
     if ("apply" in d && preview) {
       btn.disabled = true;
@@ -425,7 +457,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (input.type === "file") {
       const file = input.files[0];
       input.value = "";
-      return upload(file);
+      return upload(file,input.dataset.kind);
     }
   }
 
@@ -449,10 +481,11 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const form = ev.target, values = new FormData(form);
     const {op,id} = form.dataset;
     const body = {...Object.fromEntries(values), serial:calendar.serial};
+    if (op === "preset") body.rows = presetRows(form,trunk);
     if (id) body.id = +id;
     if (op === "sr") body.strategy = values.getAll("strategy").join("+");
     if (op === "route") body.confirmed = values.has("confirmed");
-    const submit = form.querySelector("button");
+    const submit = form.querySelector('button:not([type="button"])');
     if (submit.disabled) return;
     submit.disabled = true;
     write(op,body).catch(error).finally(() => { submit.disabled = false; });

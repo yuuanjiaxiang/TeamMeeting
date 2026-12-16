@@ -7,9 +7,9 @@ import re
 from .. import release_queries as queries
 from ..common import AppError, connect, read_json
 from ..database import write_audit
-from ..release_excel import read_workbook, workbook, ROUTES
-from ..release_example import plan_example
-from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods
+from ..release_excel import read_workbook, workbook, ROUTES, TICKETS
+from ..release_example import plan_example, ticket_example
+from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods, preset_rows
 from ..release_schema import ensure_release_schema
 
 READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace,
@@ -27,7 +27,11 @@ def parse_import(body):
         raise AppError(400, "文件编码不正确") from exc
     if len(raw) > 8 * 1024**2:
         raise AppError(413, "文件超过 8 MB，请分批导入")
-    return read_workbook(raw)
+    sheets = read_workbook(raw)
+    expected = "tickets" if TICKETS in sheets else "plan"
+    if body.get("kind", expected) != expected:
+        raise AppError(400, "请从「导入工单关联」选择此文件" if TICKETS in sheets else "请从「导入排期」选择此文件")
+    return sheets
 
 
 def edit(db, org, op, body):
@@ -89,9 +93,16 @@ class ReleaseHandlerMixin:
         if method == "GET" and op == "template":
             self.require_module(user, "releases", "create")
             self.require_module(user, "releases", "edit")
-            raw = workbook(plan_example() if options.get("sample") == "1" else None)
+            sample = options.get("sample") == "1"
+            kind = options.get("kind", "plan")
+            if kind == "tickets":
+                raw = workbook(ticket_example() if sample else {TICKETS: []})
+            elif kind == "plan":
+                raw = workbook(plan_example() if sample else None)
+            else:
+                raise AppError(400, "未知模板")
             return {"file": base64.b64encode(raw).decode("ascii")}
-        importing = method == "POST" and op in {"preview", "apply"}
+        importing = method == "POST" and op in {"preview", "apply", "preset"}
         editing = method == "PATCH" and op in {"sr", "route", "strategy"}
         if not (method == "GET" and op in READS or importing or editing):
             raise AppError(404, "没有该版本管理接口")
@@ -104,13 +115,15 @@ class ReleaseHandlerMixin:
             body = read_json(self)
             if not isinstance(body, dict):
                 raise AppError(400, "请提交 JSON 对象")
-            if importing:
+            if op == "preset":
+                sheets = preset_rows(body.get("rows"))
+            elif importing:
                 sheets = parse_import(body)
                 digest = hashlib.sha256(json.dumps(sheets, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
         with connect() as db:
             ensure_release_schema(db)
-            db.execute("BEGIN IMMEDIATE" if editing or op == "apply" else "BEGIN")
+            db.execute("BEGIN IMMEDIATE" if editing or op in {"apply", "preset"} else "BEGIN")
             unit = self.organization_context(db, user)["selected"]
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not unit or path and path != unit["path"].lower():
@@ -120,21 +133,28 @@ class ReleaseHandlerMixin:
             serial = version[0] if version else 0
             if method == "GET":
                 return dict(READS[op](db, org, options), serial=serial)
+            if (editing or op == "preset") and body.get("serial") != serial:
+                raise AppError(409, "版本数据已更新，请刷新后重试")
             if importing:
-                token = hashlib.sha256(f"{org}:{user['id']}:{serial}:{digest}".encode()).hexdigest()
-                if op == "apply" and body.get("token") != token:
-                    raise AppError(409, "数据或文件已变化，请重新预览")
-                report = Importer(db, org, op == "apply").run(sheets)
+                if op != "preset":
+                    token = hashlib.sha256(f"{org}:{user['id']}:{serial}:{digest}".encode()).hexdigest()
+                    if op == "apply" and body.get("token") != token:
+                        raise AppError(409, "数据或文件已变化，请重新预览")
+                importer = Importer(db, org, op != "preview")
+                report = importer.run(sheets)
                 if op == "preview":
                     return dict(report, token=None if report["invalid"] else token)
                 if report["invalid"]:
+                    if op == "preset":
+                        _, line, field, reason = report["errors"][0]
+                        raise AppError(400, f"第 {line} 行 · {field} · {reason}")
                     raise AppError(400, "存在错误行，未写入任何数据")
+                if op == "preset":
+                    report["target"] = importer.first_target
                 if not (report["created"] or report["updated"]):
                     return dict(report, serial=serial)
                 metadata = {k: report[k] for k in ("created", "updated", "unchanged")}
             else:
-                if body.get("serial") != serial:
-                    raise AppError(409, "版本数据已更新，请刷新后重试")
                 edit(db, org, op, body)
                 report, metadata = {}, {"id": body.get("id")}
             db.execute("""INSERT INTO rel_version(org,revision) VALUES(?,1)
