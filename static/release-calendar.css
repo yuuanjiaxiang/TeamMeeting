@@ -1,0 +1,135 @@
+/* The timeline and annual calendar share the same workspace and dialog. */
+#releases .rl-tabs {
+  display:inline-flex; align-items:center; gap:3px; background:#eff3f9; padding:4px; border-radius:9px;
+}
+#releases .rl-tabs button {
+  display:flex; align-items:center; gap:6px; border:0; color:#4d6180; background:transparent;
+  font-size:14px; padding:6px 12px; border-radius:6px;
+}
+#releases .rl-tabs button[aria-pressed=true] {
+  color:#2443c4; background:#fff; box-shadow:0 1px 4px #31436a29;
+}
+#releases .rl-tabs svg {
+  width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round;
+}
+#releases .rl-local { display:flex; align-items:center; gap:8px; }
+#releases .rl-local strong {
+  max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px;
+}
+#releases .rl-local button { color:var(--rl-blue); }
+#releases .rl-trunks { display:grid; gap:12px; }
+#releases .rl-trunks form { margin:0; gap:14px; }
+#releases .rl-trunks .rl-wrap { align-items:flex-end; }
+#releases .rl-trunks input:not([type=checkbox]) { width:100%; min-width:0; }
+#releases .rl-trunk-list, #releases .rl-inherit-list {
+  display:flex; flex-wrap:wrap; gap:8px; max-height:21dvh; overflow:auto;
+}
+#releases .rl-trunk-list span, #releases .rl-inherit-list label {
+  padding:6px 10px; font-size:13px; border-radius:6px; border:1px solid var(--rl-rule); background:white;
+}
+#releases .rl-trunk-list b { color:#3558c2; font-size:12px; margin-left:4px; }
+#releases .rl-inherit-list label:has(input) { cursor:pointer; margin:0; gap:6px; }
+#releases .rl-inherit-list label:has(:checked) { border-color:#7290ef; background:#edf3ff; color:var(--rl-blue); }
+#releases .rl-inherit-list input { min-height:16px; accent-color:var(--rl-blue); }
+#releases .rl-year { padding:14px 16px 16px; }
+#releases .rl-year > .rl-bar { margin-bottom:14px; gap:12px 22px; }
+#releases .rl-year-select, #releases .rl-legend, #releases .rl-legend span {
+  display:flex; align-items:center; gap:7px;
+}
+#releases .rl-year-select h2 { text-align:center; min-width:80px; margin:0; }
+#releases .rl-year-select button[aria-label] { width:32px; padding:0; font-size:21px; line-height:1; }
+#releases .rl-legend { gap:16px; margin-left:auto; font-size:13px; color:#445579; }
+#releases .rl-year .rl-bar > small { margin-left:0; }
+#releases .transfer { --marker:#db384e; --tint:#ffedf0; --ink:#b51f39; }
+#releases .stage { --marker:#4062db; --tint:#e1eaff; --ink:#2144b2; }
+#releases .rl-legend span::before {
+  content:""; width:13px; height:13px; box-sizing:border-box; border-radius:4px;
+  background:var(--marker,white); border:2px solid var(--marker,#00877d);
+}
+#releases .rl-legend .stage::before { background:var(--tint); border-color:#99b5ff; }
+#releases .rl-year-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+#releases .rl-month {
+  container-type:inline-size; border-radius:10px; border:1px solid var(--rl-rule);
+  background:linear-gradient(#f7faff 0,#fff 52px); padding:9px 12px 10px;
+}
+#releases .rl-month.current { border-color:#5f83ef; box-shadow:0 0 0 1px #5f83ef; }
+#releases .rl-month-head { display:flex; align-items:center; gap:8px; min-height:24px; margin:0 5px 3px; }
+#releases .rl-month-head h3 { font-size:16px; }
+#releases .rl-month-head b { font-size:11px; background:#e2ecff; color:#294abb; border-radius:4px; padding:1px 6px; }
+#releases .rl-month-head small { margin-left:auto; }
+#releases .rl-month table {
+  table-layout:fixed; min-width:0; border-spacing:3px 2px; background:none;
+}
+#releases .rl-month :is(th,td) {
+  text-align:center; border:none; background:none; padding:0; height:auto;
+}
+#releases .rl-month thead th { height:22px; font-weight:500; color:#61748e; }
+#releases .rl-month th:nth-last-child(-n+2) { color:#8493a7; }
+#releases .rl-month td, #releases .rl-month .rl-cal-day {
+  height:clamp(22px,calc((100dvh - 510px) / 18),43px);
+}
+#releases button.rl-cal-day {
+  position:relative; width:100%; display:flex; align-items:center; justify-content:center; gap:3px;
+  min-height:0; font-size:14px; line-height:1; font-weight:500; border:0;
+  padding:0; border-radius:6px; background:transparent; color:#273954; white-space:nowrap;
+}
+#releases .rl-month td:nth-last-child(-n+2) .rl-cal-day:not(.transfer,.stage) { color:#77869f; }
+#releases button.rl-cal-day span { font-size:11px; font-weight:600; color:inherit; }
+#releases .rl-month .rl-cal-day.transfer { color:white; background:var(--marker); font-weight:700; }
+#releases .rl-month .rl-cal-day.stage { color:var(--ink); background:var(--tint); font-weight:700; }
+#releases .rl-cal-day.multiple::after {
+  content:""; width:4px; height:4px; background:currentColor; border-radius:50%; position:absolute;
+  right:3px; top:3px;
+}
+#releases .rl-cal-day[aria-current=date] { box-shadow:inset 0 0 0 2px #00877d; font-weight:700; }
+#releases .rl-month .rl-cal-day:is(:hover,:focus-visible) {
+  outline:2px solid #3554cc; outline-offset:-1px; background:#ebf1ff; color:#203a95;
+}
+#releases .rl-month .rl-cal-day.transfer:is(:hover,:focus-visible) { background:#bc253b; color:white; }
+#releases .rl-day-tip {
+  position:fixed; z-index:20; pointer-events:none; width:max-content; max-width:340px;
+  border-radius:9px; padding:12px 16px; box-shadow:0 6px 24px #13295725; background:white;
+  border:1px solid var(--rl-rule); font-size:13px;
+}
+#releases .rl-day-tip p {
+  margin-top:6px; border-left:3px solid var(--marker); padding-left:8px;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+#releases .rl-day-tip small { display:block; margin-top:6px; }
+#releases dialog:has(.rl-mark,.rl-day-list) { width:608px; }
+#releases .rl-day-list { max-height:25dvh; overflow:auto; }
+#releases .rl-day-entry {
+  display:grid; grid-template-columns:46px minmax(0,1fr) auto; align-items:center; gap:10px;
+  border-top:1px solid #e3eaf4; padding:12px 0; font-size:13px;
+}
+#releases .rl-day-entry b { display:inline-block; background:var(--tint); color:var(--ink); padding:3px 6px; border-radius:5px; }
+#releases .rl-day-entry small { display:block; margin-top:4px; }
+#releases .rl-day-entry [data-delete-mark] { color:#b51f39; }
+#releases form.rl-mark { padding:16px; margin-top:0; gap:14px; }
+#releases .rl-mark input { width:100%; min-width:0; min-height:36px; }
+#releases .rl-presets { display:flex; flex-wrap:wrap; gap:6px; }
+#releases .rl-presets button { min-height:28px; padding:4px 8px; font-weight:500; border-radius:6px; }
+#releases .rl-presets [data-label="转测"] { color:#b51f39; background:#ffedf0; border-color:#f5b7c0; }
+
+@container (max-width: 355px) {
+  #releases button.rl-cal-day span { display:none; }
+}
+@media (max-width:1499px) {
+  #releases .rl-bar:has([data-preset]) .rl-find { order:1; flex-basis:100%; max-width:none; }
+  #releases .rl-year .rl-bar > small { display:none; }
+}
+@media (max-width:1399px) {
+  #releases .rl-year-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #releases .rl-year > .rl-bar { gap:10px; }
+}
+@media (max-width:1100px) {
+  #releases .rl-bar:has([data-preset]) .rl-find { flex:1 1 200px; order:0; }
+  #releases .rl-bar:has([data-preset]) [data-strategy] { margin-left:0; }
+  #releases .rl-bar:has([data-preset]) [data-preset] { margin-left:auto; }
+  #releases .rl-legend { gap:9px; }
+  #releases .rl-year .rl-bar > small { display:none; }
+  #releases .rl-month { padding:8px 6px; }
+  #releases .rl-month-head small { font-size:11px; }
+  #releases .rl-month-head h3 { font-size:14px; }
+  #releases button.rl-cal-day { font-size:13px; }
+}

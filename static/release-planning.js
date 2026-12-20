@@ -3,7 +3,7 @@
 function versionRow(feature, e, existing, selection) {
   const type = feature ? "特性" : "主干";
   const version = feature ? existing?.revision : existing?.version;
-  const time = feature ? existing?.feature_test_plan : existing?.test_plan || selection?.time;
+  const time = (feature ? existing?.feature_test_plan : existing?.test_plan) || selection?.time;
   const code = feature ? existing?.code : existing?.trunk || selection?.trunk;
   const name = selection?.label || type;
   return `<div class="rl-entry ${feature ? "rl-child" : ""}" data-level="${feature ? "feature" : "main"}">
@@ -111,7 +111,8 @@ export function presetForm(e, trunk, existing, features, catalog) {
       <button type="button" data-add-main ${chosen ? "" : "disabled"}>＋ 新建主干版本</button>
     </div>` : ""}
     <div class="rl-entry rl-head"><span>${existing ? e(branch ? branchLabel(branch) : trunk) : "主干 / 特性"}</span><span>版本号</span><span>预计转测时间</span></div>
-    <div class="rl-groups">${picker ? "" : group(e,existing,features)}</div>
+    <div class="rl-groups">${picker ? "" : group(e,existing,features,
+      !existing && catalog?.day ? {time:catalog.day+"T09:00"} : null)}</div>
     <div class="rl-row">
       ${existing ? "<small>已有关联将保留</small>" : picker
         ? `<small class="rl-selection" aria-live="polite"></small>`
@@ -220,15 +221,17 @@ export function bindPicker(form, e, catalog) {
 
 export function changeRows(button, e) {
   const parent = button.closest(".rl-group");
+  const day = button.form.dataset.day;
+  const selection = day ? {time:day+"T09:00"} : null;
   if (button.hasAttribute("data-remove")) {
     const row = button.closest(".rl-entry");
     (row.dataset.level === "main" ? parent : row).remove();
   } else if (parent) {
-    button.insertAdjacentHTML("beforebegin",versionRow(true,e));
+    button.insertAdjacentHTML("beforebegin",versionRow(true,e,null,selection));
     button.previousElementSibling.querySelector("[data-version]").focus();
   } else {
     const groups = button.form.querySelector(".rl-groups");
-    groups.insertAdjacentHTML("beforeend",group(e));
+    groups.insertAdjacentHTML("beforeend",group(e,null,[],selection));
     groups.lastElementChild.querySelector("[data-version]").focus();
   }
 }

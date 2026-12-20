@@ -7,13 +7,15 @@ import re
 from .. import release_queries as queries
 from ..common import AppError, connect, read_json
 from ..database import write_audit
+from ..release_calendar import milestone, year
 from ..release_excel import read_workbook, workbook, ROUTES, TICKETS
 from ..release_example import plan_example, ticket_example
 from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods, preset_rows
 from ..release_flow import add_target, date_value, fork_feature, update_node, update_origin, update_ticket
 from ..release_schema import ensure_release_schema
+from ..release_trunks import advance, catalog, create_trunk, inherit, propagate
 
-READS = {"calendar": queries.calendar, "package": queries.package, "trace": queries.trace,
+READS = {"calendar": queries.calendar, "year": year, "trunks": catalog, "package": queries.package, "trace": queries.trace,
          "search": queries.search, "branches": queries.branches, "versions": queries.versions}
 CORRECTIONS = {"node": update_node, "ticket": update_ticket, "origin": update_origin}
 
@@ -103,9 +105,10 @@ class ReleaseHandlerMixin:
     def route_releases(self, user, method, parts, query):
         op = parts[0] if len(parts) == 1 else ""
         options = {k: v[0] for k, v in query.items()}
-        if method == "GET" and op == "template":
+        if method == "GET" and op in {"template", "trunks"}:
             self.require_module(user, "releases", "create")
             self.require_module(user, "releases", "edit")
+        if method == "GET" and op == "template":
             sample = options.get("sample") == "1"
             kind = options.get("kind", "plan")
             if kind == "tickets":
@@ -121,11 +124,14 @@ class ReleaseHandlerMixin:
         importing = method == "POST" and op in {"preview", "apply", "preset"}
         editing = method == "PATCH" and (op in {"sr", "route", "strategy"} or op in CORRECTIONS)
         forking = method == "POST" and op in {"fork", "target"}
-        if not (method == "GET" and op in READS or importing or editing or forking):
+        marking = op == "milestone" and method in {"POST", "PATCH", "DELETE"}
+        configuring = method == "POST" and op in {"trunk", "inherit"}
+        changing = editing or forking or marking or configuring or (importing and op == "preset")
+        if not (method == "GET" and op in READS or importing or changing):
             raise AppError(404, "没有该版本管理接口")
-        if importing or editing or forking:
+        if importing or changing:
             self.require_module(user, "releases", "view")
-            if importing or forking:
+            if importing or forking or configuring:
                 self.require_module(user, "releases", "edit")
             if not 0 < int(self.headers.get("Content-Length") or 0) <= 12 * 1024**2:
                 raise AppError(413, "请选择非空文件，超过 8 MB 请分批导入")
@@ -142,7 +148,7 @@ class ReleaseHandlerMixin:
 
         with connect() as db:
             ensure_release_schema(db)
-            db.execute("BEGIN IMMEDIATE" if editing or forking or op in {"apply", "preset"} else "BEGIN")
+            db.execute("BEGIN IMMEDIATE" if changing or op == "apply" else "BEGIN")
             unit = self.organization_context(db, user)["selected"]
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not unit or path and path != unit["path"].lower():
@@ -151,10 +157,19 @@ class ReleaseHandlerMixin:
             version = db.execute("SELECT revision FROM rel_version WHERE org=?", (org,)).fetchone()
             serial = version[0] if version else 0
             if method == "GET":
-                return dict(READS[op](db, org, options), serial=serial)
-            if (editing or forking or op == "preset") and body.get("serial") != serial:
+                result = READS[op](db, org, options)
+                if op in {"calendar", "year"}:
+                    result["team"] = unit["name"]
+                return dict(result, serial=serial)
+            if changing and (type(body.get("serial")) is not int or body["serial"] != serial):
                 raise AppError(409, "版本数据已更新，请刷新后重试")
-            if op in CORRECTIONS:
+            if configuring:
+                report = (create_trunk if op == "trunk" else inherit)(db, org, body)
+                metadata = report
+            elif marking:
+                report = milestone(db, org, method, body)
+                metadata = {**report, "method": method}
+            elif op in CORRECTIONS:
                 report = CORRECTIONS[op](db, org, body)
                 metadata = {"id": body.get("id")}
             elif forking:
@@ -182,7 +197,8 @@ class ReleaseHandlerMixin:
             else:
                 edit(db, org, op, body)
                 report, metadata = {}, {"id": body.get("id")}
-            db.execute("""INSERT INTO rel_version(org,revision) VALUES(?,1)
-                ON CONFLICT(org) DO UPDATE SET revision=revision+1""", (org,))
+            advance(db, org)
+            if op in {"inherit", "preset", "apply", "node", "fork"}:
+                propagate(db, org, user)
             write_audit(db, user, "releases."+op, "release", org, "更新版本管理", metadata)
             return dict(report, serial=serial+1)

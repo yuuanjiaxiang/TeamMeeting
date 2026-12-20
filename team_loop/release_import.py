@@ -157,6 +157,11 @@ class Importer:
             self.cache[key] = dict(data, id=pk)
             self.change = "created"
         elif any(old.get(k) != v for k, v in fields.items()):
+            # A local import/preset overrides only the inherited fields it changes.
+            # Selecting an unchanged parent package to add a feature keeps it linked.
+            for k, value in list(fields.items()):
+                if old.get("follow_"+k) and old.get(k) != value:
+                    fields["follow_"+k] = 0
             if self.apply:
                 sets = ",".join(k+"=?" for k in fields)
                 self.conn.execute(f"UPDATE rel_{table} SET {sets} WHERE id=? AND org=?",
@@ -211,6 +216,10 @@ class Importer:
                 (self.org,)).fetchall()
             if len(mains) > 1:
                 raise InvalidRow(field, "存在多个主干，请用「主干编码 / 版本号」指定")
+            if not mains:
+                choices = self.conn.execute("SELECT code FROM rel_trunk WHERE org=? LIMIT 2", (self.org,)).fetchall()
+                if len(choices) == 1:
+                    mains = choices
             trunk = mains[0]["code"] if mains else "主干"
         key = dict(trunk=trunk, code=node_code)
         node = self.get("node", key)

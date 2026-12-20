@@ -215,6 +215,10 @@ python scripts\db_snapshot.py `
 
 ## 版本管理
 
+各子系统使用组织树的团队 ID。主干按 `(org, code)` 唯一，节点按 `(org, trunk, code)` 唯一。`rel_trunk.inherit_from` 记录选中的直属上级 ID。主干的 `follow_name` 及节点的 `follow_version`、`follow_pack_plan`、`follow_test_plan` 分别控制自动跟随。旧数据默认独立。同步保留本地节点 ID，撤销日期时仍保留引用，实际交付和工单始终在本团队内维护。
+
+`rel_milestone` 仅存人工日历标记。按 `org, day, time, label, version` 对未删除记录建立唯一索引，空时间表示全天，`note` 为备注。删除时写入 `deleted_at`。年历直接读取现有主干、特性的转测时间，不复制排期。手动标记与正式排期共用团队修订号，修改标记只更新标记记录、修订号和审计日志。
+
 实际拉出时间存入 `rel_feature.forked_at`，旧库增列后为 NULL，不由其他日期推断。单个目标的计划与实际合入分别存入 `rel_route.plan` 和 `rel_route.merged`。表单纠错按团队、修订号和主键更新原记录，不重建关联；修改共用工单时，`rel_link` 的验证及交付状态不变。
 
 主干转测时间保存在 `rel_node.test_plan`，特性转测时间保存在 `rel_route.feature_test_plan`。同一特性版本可对应不同目标包，各自独立排期。旧关联升级后该字段留空，保留原有计划合入、实际合入和随包结果。主干排期查询依次取 `test_plan`、`tested`、`packed`、`pack_plan` 中第一项非空时间。特性排期按自己的日期筛选。

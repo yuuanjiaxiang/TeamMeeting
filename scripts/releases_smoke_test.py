@@ -18,8 +18,9 @@ def exercise(base, app):
     admin = login(base, "admin", "admin123")
     reader = login(base, "user", "user123")
 
-    def call(path, data=None, expected=200, who=admin):
-        method = "GET" if data is None else ("POST" if path in ("preview", "apply", "preset", "fork", "target") else "PATCH")
+    def call(path, data=None, expected=200, who=admin, method=None):
+        if not method:
+            method = "GET" if data is None else ("POST" if path in ("preview", "apply", "preset", "fork", "target") else "PATCH")
         try:
             return request_json(who, base+"/api/releases/"+path, method, data, expected)
         except ConnectionResetError:
@@ -58,11 +59,14 @@ def exercise(base, app):
     # Simulate a database restored from before version management existed, while
     # the service is already running. Exercise concurrent cold reads before any import.
     with app.connect() as db:
-        for table in ("version", "pair", "link", "ticket", "route", "revision", "feature", "node", "trunk", "strategy"):
+        for table in ("version", "milestone", "pair", "link", "ticket", "route", "revision", "feature", "node", "trunk", "strategy"):
             db.execute("DROP TABLE rel_"+table)
     with ThreadPoolExecutor(max_workers=4) as pool:
         calendars = list(pool.map(lambda _: call("calendar", who=reader), range(4)))
     assert all(c["serial"] == 0 and c["trunks"] == c["nodes"] == c["feature_plans"] == [] for c in calendars)
+    assert call("year?year=2028", who=reader)["milestones"] == []
+    for invalid in ("year", "year?year=bad", "year?year=1899", "year?year=2026-04"):
+        call(invalid, expected=400)
 
     assert read_workbook(base64.b64decode(call("template")["file"])) == {PLAN: []}
     template = call("template?sample=1")
@@ -286,6 +290,10 @@ def exercise(base, app):
     assert len(manual["nodes"]) == len(manual["feature_plans"]) == 1
     assert manual["feature_plans"][0]["target"] == manual["nodes"][0]["id"]
     assert apply(book({PLAN: [["WEB", "2030-03-10 15:30"], ["  WEB-F", "2030-03-06"]]}))["updated"] == 1
+    annual = call("year?year=2030", who=reader)
+    assert annual["nodes"][0]["test_plan"] == "2030-03-10 15:30"
+    assert annual["feature_plans"][0]["stamp"] == "2030-03-06 00:00"
+    assert annual["feature_plans"][0]["route"] == manual["feature_plans"][0]["route"]
     # Existing pairs, unknown or ambiguous versions, and different delivery targets.
     assert not call("preview", book({TICKETS: [["F01", "SR-X", "DI-X"]]}))["token"]
     pair = book({TICKETS: [["F01", "SR-X", "DI-X", "M01"], ["F01", "SR-X", "DI-Y", "M01"],
@@ -419,9 +427,39 @@ def exercise(base, app):
         link = next(t for t in call(f"trace?id={target['id']}")["links"] if t["ticket"] == sr_link["ticket"])
         assert link["title"] == "修正描述" and link["number"] == "SR-1024-R" and link["progress"] == "复核中"
         assert (link["delivery"], link["verification"]) == (target["delivery"], target["verification"])
+    # The annual view includes both transfer dates, never a packaging-only fallback.
+    apply(book({NODES: [["B", "C41", "V41", "2040-01-03"],
+                        ["B", "C42", "V42", "", "", "2040-12-31 23:59", "2041-01-01 00:00"]]}))
+    transfer, = call("year?year=2040")["nodes"]
+    assert transfer["version"] == "V42" and call("year?year=2041")["nodes"] == [transfer]
+    serial = call("year?year=2040")["serial"]
+    mark = dict(day="2040-02-29", label="特性数据结束", version="V42", time="18:00", note="含联调", serial=serial)
+    for bad in (dict(day="2039-02-29"), dict(day="20400229"), dict(time="24:00"), dict(time="09:60"),
+                dict(label="  "), dict(version=[]), dict(label="x"*33), dict(note="x"*301)):
+        call("milestone", dict(mark, **bad), 400, method="POST")
+    for method in ("POST", "PATCH", "DELETE"):
+        call("milestone", mark, 403, reader, method)
+    saved = call("milestone", mark, method="POST")
+    call("milestone", mark, 409, method="POST")
+    call("milestone", dict(mark, serial=saved["serial"]), 409, method="POST")
+    transfer_mark = call("milestone", dict(day=mark["day"], label="转测", serial=saved["serial"]), method="POST")
+    items = call("year?year=2040", who=reader)["milestones"]
+    assert len(items) == 2 and items[0]["time"] == "" and items[1]["note"] == mark["note"]
+    call("milestone", dict(mark, **saved), 409)
+    changed = call("milestone", dict(mark, id=saved["id"], day="2041-02-01", serial=transfer_mark["serial"]))
+    assert call("year?year=2041")["milestones"][0]["id"] == saved["id"]
+    removed = call("milestone", dict(id=transfer_mark["id"], serial=changed["serial"]), method="DELETE")
+    call("milestone", removed, 404, method="DELETE")
+    assert call("year?year=2040")["milestones"] == []
+    assert call("year?year=2040")["nodes"] == [transfer]
+    app.init_db()
+    assert len(call("year?year=2041")["milestones"]) == 1
     with app.connect() as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
     admin.addheaders = [("X-Team-Org-Path", "ess/mo")]
+    assert call("year?year=2041")["milestones"] == []
+    for method in ("PATCH", "DELETE"):
+        call("milestone", dict(mark, id=saved["id"], serial=0), 404, method=method)
     assert not call("versions")["versions"]
     call("node", dict(node_patch, serial=0), 404)
     call("ticket", dict(ticket_patch, serial=0), 404)
@@ -447,6 +485,115 @@ def exercise(base, app):
     b = next(n for n in nodes if n["trunk"] == "B" and n["code"] == "N11")
     assert (len(nodes), b["planned"], b["actual"], b["missing"]) == (48, 64, 59, 5)
     assert len(call(f"package?id={b['id']}&page=6")["items"]) == 4
+    # Child teams choose direct-parent trunks independently. Versions and updates
+    # are always local records, including when three levels use the same code.
+    def team(path):
+        admin.addheaders = [("X-Team-Org-Path", path)]
+        return call("trunks")
+
+    def configure(op, **body):
+        return call(op, dict(serial=call("trunks")["serial"], **body), method="POST")
+
+    def follow(*codes):
+        return configure("inherit", parent=call("trunks")["parent"]["id"], codes=codes)
+
+    def scheduled():
+        return {n["code"]: n for n in call("calendar?year=2044")["nodes"]}
+
+    assert team("ess")["parent"] is None
+    call("trunks", expected=403, who=reader)
+    call("trunk", {"code": "W"}, 403, reader, "POST")
+    call("inherit", {"codes": ["W"]}, 403, reader, "POST")
+    call("trunk", dict(code=" / ", serial=call("trunks")["serial"]), 400, method="POST")
+    configure("trunk", code="W", name="组网主干")
+    configure("preset", rows=[entry("W / V1", "2044-01-08"), entry("W-F", "2044-01-07", True),
+                              entry("W / V2", "2044-02-08"), entry("W / V3", "2044-03-08")])
+    configure("milestone", day="2044-01-09", label="上级自定义")
+    source = scheduled()["V1"]
+    call("node", dict(id=source["id"], serial=call("trunks")["serial"], tested="2044-01-09",
+                      pack_plan="2044-01-03", packed="2044-01-04"))
+    info = team("ess/es")
+    assert info["trunks"] == [] and info["parent"]["name"] == "ESS"
+    assert {"code": "W", "name": "组网主干"} in info["available"]
+    call("inherit", dict(parent=9999, codes=["W"], serial=0), 409, method="POST")
+    call("inherit", dict(parent=info["parent"]["id"], codes=["W","wrong"], serial=0), 400, method="POST")
+    assert not scheduled()
+    follow("W")
+    old = scheduled()["V1"]
+    assert old["id"] != source["id"] and old["pack_plan"] == "2044-01-03 00:00"
+    assert old["tested"] is old["packed"] is None and not old["planned"]
+    child_year = call("year?year=2044")
+    assert len(child_year["nodes"]) == 3 and not child_year["feature_plans"] and not child_year["milestones"]
+    assert not call("search?q=W-F")["matches"]
+    assert not call("search?q=SR-1024")["matches"]
+    call("node", dict(serial=child_year["serial"], id=source["id"], test_plan="2044-04-01"), 404)
+    # Three independent local overrides: manual edit, import and preset.
+    call("node", dict(serial=child_year["serial"], id=old["id"], test_plan="2044-01-15"))
+    apply(book({PLAN: [["W / V2","2044-02-15"]]}))
+    configure("preset", rows=[entry("W / V3", "2044-03-15")])
+    stale = call("year?year=2044")["serial"]
+    team("ess/sn")
+    assert not scheduled()
+    configure("trunk", code="SN", name="SN 独立主干")
+    apply(book({PLAN: [["V1", "2044-09-30"]]}))
+    assert scheduled()["V1"]["trunk"] == "SN"
+    follow("W")
+    team("ess/mo")
+    follow("W")
+    team("ess/mo/ws")
+    follow("W")
+    team("ess")
+    call("node", dict(id=source["id"], serial=call("trunks")["serial"], pack_plan="2044-01-09",
+                      test_plan="2044-01-12"))
+    apply(book({PLAN: [["W / V2","2044-02-12"],["W / V3","2044-03-12"],["W / V4","2044-04-12"]]}))
+    for path in ("ess/mo", "ess/mo/ws", "ess/sn"):
+        team(path)
+        versions = call("calendar?year=2044")["nodes"]
+        v1 = next(n for n in versions if n["trunk"] == "W" and n["code"] == "V1")
+        assert v1["test_plan"] == "2044-01-12 00:00"
+        assert scheduled()["V4"]["test_plan"] == "2044-04-12 00:00"
+    assert any(n["trunk"]=="SN" and n["test_plan"]=="2044-09-30 00:00" for n in call("year?year=2044")["nodes"])
+    team("ess/es")
+    call("node", dict(serial=stale, id=old["id"], test_plan="2044-01-21"), 409)
+    kept = scheduled()
+    assert kept["V1"]["pack_plan"] == "2044-01-09 00:00" and kept["V1"]["id"] == old["id"]
+    for number in (1,2,3):
+        assert kept[f"V{number}"]["test_plan"] == f"2044-0{number}-15 00:00"
+    follow()
+    team("ess")
+    configure("preset", rows=[entry("W / V4", "2044-04-30")])
+    team("ess/es")
+    assert scheduled()["V4"]["test_plan"] == "2044-04-12 00:00"
+    follow("W")
+    assert scheduled()["V4"]["test_plan"] == "2044-04-30 00:00"
+    assert scheduled()["V1"]["test_plan"] == "2044-01-15 00:00"
+    app.init_db()
+    assert scheduled()["V1"]["test_plan"] == "2044-01-15 00:00"
+    # Parent withdraws the last planned date after recording an actual transfer.
+    team("ess")
+    parent_version = scheduled()["V4"]["id"]
+    call("node", dict(id=parent_version, serial=call("trunks")["serial"], test_plan="", tested="2044-05-01"))
+    team("ess/mo/ws")
+    assert "V4" not in scheduled()
+    assert not any(n["version"]=="V4" for n in call("year?year=2044")["nodes"])
+    assert next(v for v in call("versions")["versions"] if v["version"]=="V4" and v["trunk"]=="W")["test_plan"] is None
+    team("ess")
+    configure("preset", rows=[entry("W / V4", "2044-05-03")])
+    team("ess/mo/ws")
+    assert scheduled()["V4"]["test_plan"] == "2044-05-03 00:00"
+    # A moved team should neither follow its old parent nor opt in to a new one.
+    team("ess")
+    with app.connect() as db:
+        units = {unit["path"]: unit["id"] for unit in app.organization_rows(db)}
+    request_json(admin, base+"/api/org-units/"+str(units["ess/mo/ws"]), "PATCH", {"parent_id": units["ess/es"]})
+    moved = team("ess/es/ws")
+    assert moved["parent"]["name"] == "ES" and not any(t["inherit_from"] for t in moved["trunks"])
+    team("ess")
+    configure("preset", rows=[entry("W / V4", "2044-05-05")])
+    team("ess/es/ws")
+    assert scheduled()["V4"]["test_plan"] == "2044-05-03 00:00"
+    with app.connect() as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
     print("release smoke: PASS")
 
 

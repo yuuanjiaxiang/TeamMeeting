@@ -1,5 +1,9 @@
 # Team Loop 二次开发指南
 
+`team_loop/release_trunks.py` 维护主干和继承。只沿组织树中主动选择的直属上下级关系同步，在上级写事务内更新下级计划、修订号和审计记录。手动表单和导入器按实际变动的字段停止跟随。移动组织时清除旧继承关系。新增主干写入口也应调用 `propagate`，避免绕过下级同步。用 `python scripts/releases_smoke_test.py` 检查多级同步、独立改期、撤销和移动团队。
+
+版本日历由 `static/release-calendar.js` 和 `release-calendar.css` 渲染。切换年份时通过 `team_loop/release_calendar.py` 一次读取全年转测和标记，按团队本地日期归组。日历内的版本预设复用原排期表单和接口，手动标签独立保存。运行 `node scripts/release_calendar_test.mjs` 检查闰年、跨年、同日转测优先显示和只读入口。
+
 版本管理由 `static/releases.js` 按时段加载，`static/release-timeline.js` 负责横向分支图、日期计算和滑动。后端入口为 `team_loop/handlers/releases.py`。查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。`static/release-planning.js` 负责预设表单和导入提示。界面预设和缩进表共用主干与特性校验。独立工单表、排期表和旧版明细共用预览及整批提交，预设保存使用团队修订号校验。运行 `python scripts/releases_smoke_test.py`、`node scripts/release_planning_test.mjs` 和 `node scripts/release_timeline_test.mjs` 验证缺表修复、升级、版本预设、缩进导入、工单关联、团队隔离及横向排期。主干和特性转测时间分别保存，确认随包仍需实际出包和合入记录。详见[版本管理](RELEASES.md)。
 
 手工拉出、目标登记和资料纠错在 `team_loop/release_flow.py`，接口统一按当前团队、记录 ID 和 `serial` 校验。主干节点编码和特性编号是导入引用，修改显示名称不得重建记录。显式清空手工表单日期不同于 Excel 空值跳过。用 `python scripts/releases_demo.py --showcase --port 8028` 在临时库验证多主干组合。

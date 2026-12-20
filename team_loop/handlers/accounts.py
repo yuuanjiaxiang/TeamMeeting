@@ -1,5 +1,6 @@
 from ..permissions import *
 from ..atlas_access import is_root as atlas_root, protect_identities
+from ..release_trunks import detach_on_move
 
 
 class AccountsHandlerMixin:
@@ -932,8 +933,10 @@ class AccountsHandlerMixin:
                 raise AppError(404, "团队层级不存在")
             merged = {**dict(current), **data}
             payload = self.normalize_org_payload(conn, merged, org_unit_id)
-            if payload["parent_id"] != current["parent_id"] and not atlas_root(conn, admin):
-                raise AppError(403, "移动团队会改变地图授权范围，仅根管理员可操作")
+            if payload["parent_id"] != current["parent_id"]:
+                if not atlas_root(conn, admin):
+                    raise AppError(403, "移动团队会改变地图授权范围，仅根管理员可操作")
+                detach_on_move(conn, org_unit_id)
             conn.execute(
                 """
                 UPDATE org_units

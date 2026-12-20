@@ -1,4 +1,10 @@
-"""Version records are local to one selected team; a route is one revision in one package."""
+"""Each team has its own release records, including any inherited plans."""
+
+# Existing records are local by default, even if an ancestor uses the same codes.
+PLAN_COLUMNS = {
+    "trunk": {"inherit_from": "INTEGER REFERENCES org_units(id)", "follow_name": "INTEGER NOT NULL DEFAULT 0"},
+    "node": {f"follow_{field}": "INTEGER NOT NULL DEFAULT 0" for field in ("version", "pack_plan", "test_plan")},
+}
 
 TABLES = {
     "trunk": "code TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(org,code)",
@@ -21,6 +27,8 @@ TABLES = {
     "pair": """sr_link INTEGER NOT NULL REFERENCES rel_link(id), issue_link INTEGER NOT NULL REFERENCES rel_link(id),
         UNIQUE(org,sr_link,issue_link)""",
     "strategy": "name TEXT NOT NULL, UNIQUE(org,name)",
+    "milestone": """day TEXT NOT NULL, time TEXT NOT NULL, label TEXT NOT NULL,
+        version TEXT NOT NULL, note TEXT NOT NULL, deleted_at TEXT""",
 }
 
 
@@ -29,6 +37,8 @@ def ensure_release_schema(conn):
     expected = {"rel_"+name for name in TABLES} | {"rel_version"}
     present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'rel_*'")}
     if (expected <= present
+            and all(set(fields) <= {r[1] for r in conn.execute(f"PRAGMA table_info(rel_{table})")}
+                    for table, fields in PLAN_COLUMNS.items())
             and any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)"))
             and any(r[1] == "forked_at" for r in conn.execute("PRAGMA table_info(rel_feature)"))):
         return
@@ -43,6 +53,11 @@ def create_release_tables(conn):
     for table, fields in TABLES.items():
         conn.execute(f"""CREATE TABLE IF NOT EXISTS rel_{table} (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), {fields})""")
+    for table, fields in PLAN_COLUMNS.items():
+        present = {r[1] for r in conn.execute(f"PRAGMA table_info(rel_{table})")}
+        for key, definition in fields.items():
+            if key not in present:
+                conn.execute(f"ALTER TABLE rel_{table} ADD COLUMN {key} {definition}")
     if not any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)")):
         conn.execute("ALTER TABLE rel_route ADD COLUMN feature_test_plan TEXT")
     if not any(r[1] == "forked_at" for r in conn.execute("PRAGMA table_info(rel_feature)")):
@@ -55,7 +70,11 @@ def create_release_tables(conn):
         # tokens from a previous copy. Keep the new serial within JS safe integers.
         conn.execute("""INSERT INTO rel_version(org,revision)
             SELECT org, 1+(random() & 4503599627370495) FROM
-            (SELECT org FROM rel_node UNION SELECT org FROM rel_strategy)""")
+            (SELECT org FROM rel_node UNION SELECT org FROM rel_strategy UNION SELECT org FROM rel_milestone)""")
+    conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS rel_milestone_dates
+        ON rel_milestone(org,day,time,label,version) WHERE deleted_at IS NULL""")
+    conn.execute("""CREATE INDEX IF NOT EXISTS rel_inherited_trunks
+        ON rel_trunk(inherit_from,org) WHERE inherit_from IS NOT NULL""")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_package ON rel_route(org,target,confirmed,planned)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_route_links ON rel_link(org,route,ticket)")
     conn.execute("CREATE INDEX IF NOT EXISTS rel_ticket_number ON rel_ticket(org,kind,number)")

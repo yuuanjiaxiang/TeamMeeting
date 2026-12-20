@@ -49,7 +49,11 @@ def update_node(db, org, body):
             "SELECT 1 FROM rel_route WHERE org=? AND target=? AND confirmed=1 LIMIT 1",
             (org, row["id"])).fetchone():
         raise AppError(400, "已有确认随包的特性，不能清空实际出包时间")
-    db.execute("""UPDATE rel_node SET version=:version, status=:status, test_plan=:test_plan,
+    db.execute("""UPDATE rel_node SET
+        follow_version=follow_version AND version=:version,
+        follow_pack_plan=follow_pack_plan AND pack_plan IS :pack_plan,
+        follow_test_plan=follow_test_plan AND test_plan IS :test_plan,
+        version=:version, status=:status, test_plan=:test_plan,
         tested=:tested, packed=:packed, pack_plan=:pack_plan WHERE org=:org AND id=:id""",
         dict(dates, org=org, id=row["id"], version=version, status=status or None))
     return dict(target=row["id"], stamp=stamp)
@@ -113,6 +117,10 @@ def fork_feature(db, org, body):
     target = selected(db, org, "node", body["target"]) if body.get("target") is not None else None
     if "convert" in body:
         draft = selected(db, org, "node", body["convert"])
+        inherited = any(draft[key] for key in ("follow_version", "follow_pack_plan", "follow_test_plan"))
+        if inherited and db.execute("SELECT 1 FROM rel_trunk WHERE org=? AND code=? AND inherit_from IS NOT NULL",
+                                    (org, draft["trunk"])).fetchone():
+            raise AppError(409, "继承中的主干版本不能转为特性，请先取消该主干的继承")
         if (draft["id"] in (origin["id"], body.get("target")) or draft["trunk"] != origin["trunk"]
                 or draft["code"] != draft["version"] or not draft["test_plan"]
                 or any(draft[k] for k in ("pack_plan", "packed", "tested", "status"))):

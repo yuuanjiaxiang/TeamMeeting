@@ -1,5 +1,7 @@
 import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261217-edit";
-import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261217-edit";
+import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
+import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
+import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
@@ -24,6 +26,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     : r.merged ? '<span class="rl-tag wait">已合入 · 未随包</span>' : '<span class="rl-tag">待合入</span>';
   const defaultDays = 84;
   let center, unbindTimeline, days = defaultDays;
+  let year = null;
   let team, calendar, node, trunk = "", scope, sub, page, traceId, traceDetail, preview, timer;
   let generation = 0, pageSeq = 0, traceSeq = 0, searchSeq = 0;
   const alive = id => generation === id && team && team === context();
@@ -34,7 +37,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     unbindTimeline = null;
     clearTimeout(timer);
     days = defaultDays;
-    center = team = calendar = node = traceId = traceDetail = preview = null;
+    center = team = calendar = node = traceId = traceDetail = preview = year = null;
     trunk = "";
     $("dialog")?.close();
     root.replaceChildren();
@@ -65,7 +68,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   function shell() {
     unbindTimeline?.();
     root.innerHTML = `<section class="rl-panel">
-      <header class="rl-bar"><h2>转测排期</h2>
+      <header class="rl-bar">${releaseTabs(false)}
+        <div data-team-trunks></div>
         <select aria-label="版本分支" data-trunk><option value="">全部分支</option></select>
         <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、分支、特性、SR 或问题单号"><div class="rl-results"></div></div>
         ${editable() ? '<button data-strategy>验证策略</button>' : ""}
@@ -87,6 +91,53 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       if (calendar && team === context()) load(shiftDay(center,delta),null,Math.sign(delta)).catch(error);
     }, () => { if (calendar && node) draw(node.id); },
     (code,day) => openPreset(code,day).catch(error));
+  }
+
+  async function loadYear(next, focusDay) {
+    hideSearch();
+    close();
+    unbindTimeline?.();
+    unbindTimeline = null;
+    const id = ++generation;
+    if (!year) {
+      calendar = null;
+      root.innerHTML = `<section class="rl-panel rl-year"></section><dialog></dialog>`;
+      $("dialog").addEventListener("cancel", ev => { ev.preventDefault(); close(); });
+    }
+    year = next;
+    const panel = $(".rl-year");
+    panel.setAttribute("aria-busy","true");
+    panel.innerHTML = `<header class="rl-bar">${releaseTabs(true)}</header>
+      <div class="rl-empty">正在读取 ${year} 年的版本日历…</div>`;
+    try {
+      const data = await api(base+"year?"+query({year}));
+      if (!alive(id)) return;
+      requireLists(data,"版本日历","trunks","nodes","feature_plans","milestones");
+      if (data.year!==String(year)) throw new Error("日历年份不匹配，请重新加载");
+      calendar = {...data, days:calendarDays(data)};
+      panel.innerHTML = yearView(year,calendar.days,today(),e,canOperate("releases","create"),
+        trunkButton(data.team,canImport(),e));
+      if (focusDay) {
+        panel.querySelector(`[data-cal-day="${focusDay}"]`)?.focus();
+        previewDay(root,null);
+      }
+    } catch (err) {
+      if (!alive(id)) return;
+      panel.innerHTML = `<header class="rl-bar">${releaseTabs(true)}</header>
+        <div class="rl-empty">无法读取版本日历 <button data-year="${year}">重新加载</button></div>`;
+      throw err;
+    } finally {
+      if (alive(id)) panel.removeAttribute("aria-busy");
+    }
+  }
+
+  function openDay(day,item) {
+    previewDay(root,null);
+    const rights = {edit:editable(), create:canOperate("releases","create"),
+      remove:canOperate("releases","delete"), preset:canImport()};
+    const {title,content} = dayDialog(day,calendar,rights,e,item);
+    show(title,content);
+    if (item) $('.rl-mark input[name="label"]').focus();
   }
 
   function draw(selected, edge=0) {
@@ -112,6 +163,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (team !== context()) leave();
     team = context();
     if (!team) return;
+    if (year && !target) return loadYear(year);
+    year = null;
     hideSearch();
     close();
     if (!$(".rl-view") || Boolean($("[data-strategy]")) !== editable()
@@ -148,8 +201,9 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       throw err;
     }
     calendar = {...withFeaturePlans(data), range, position:requested};
-    const codes = data.trunks.map(t=>t.code);
-    $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+options(codes,trunk);
+    $("[data-team-trunks]").innerHTML = trunkButton(data.team,canImport(),e);
+    $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+data.trunks.map(t=>
+      `<option value="${e(t.code)}" ${t.code===trunk?"selected":""}>${e(t.code)}${t.inherit_from?" · 继承":""}</option>`).join("");
     $(".rl-count").textContent = data.feature_plans.length
       ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
       : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
@@ -191,7 +245,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
 
   function schedule(n) {
-    const planned = n.test_plan ? `<strong>预计转测 ${e(n.test_plan)}</strong>` : "";
+    const source = !n.route && n.follow_test_plan!=null ? planSource(calendar.trunks,n) : "";
+    const planned = n.test_plan ? `<strong>预计转测 ${e(n.test_plan)}${source?" · "+source:""}</strong>` : "";
     const tested = n.tested ? `<span>实际转测 ${e(n.tested)}</span>` : "";
     const packPlan = n.pack_plan ? `<span>计划出包 ${e(n.pack_plan)}</span>` : "";
     const packed = n.packed ? `<span>实际出包 ${e(n.packed)}</span>` : "";
@@ -217,7 +272,9 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button class="rl-primary" data-trace="${node.route}">查看关联</button></div></div>`;
       return;
     }
-    const convertible = canImport() && canOperate("releases","delete") && node.version===node.code &&
+    const inherited = (node.follow_version || node.follow_test_plan || node.follow_pack_plan)
+      && calendar.trunks.some(t=>t.code===node.trunk && t.inherit_from);
+    const convertible = !inherited && canImport() && canOperate("releases","delete") && node.version===node.code &&
       node.test_plan && !node.status && !node.pack_plan && !node.packed && !node.tested &&
       !node.branches && !node.planned && !node.actual;
     $(".rl-detail").innerHTML = `<div class="rl-summary">
@@ -309,7 +366,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
           ${editable() ? `<button data-edit-feature="origin">编辑特性</button>` : ""}
           ${canImport() ? '<button data-edit-feature="target">＋ 添加合入目标</button>' : ""}
         </div></div>
-      <div class="rl-tree"><button data-jump="${f.origin}" data-stamp="${f.stamp.slice(0,10)}">
+      <div class="rl-tree"><button data-jump="${f.origin}" data-stamp="${f.stamp?.slice(0,10) || ""}" ${f.stamp?"":"disabled"}>
         <small>拉出节点</small>${label(f)}${f.source===f.version ? "" : `<small>${e(f.source)}</small>`}</button>
         <div class="rl-revs"><small>${fromPlan ? "特性版本" : "子系统节点"}</small>${revisions.map(v => `<b class="${v === (r?.rev || pending) ? "on" : ""}">${e(v)}</b>`).join("")}</div>
         <div>${targets.map(t => `<button data-trace="${t.id}" class="${t.merged ? "merged" : ""}" aria-pressed="${id === t.id}">
@@ -328,7 +385,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     }
     show(title, graph+`
       <div class="rl-row"><h3>${label(r)}${r.code===r.version ? "" : " · "+e(r.code)}</h3>
-        <button data-jump="${r.target}" data-stamp="${r.stamp.slice(0,10)}">查看整机包</button></div>
+        ${r.stamp ? `<button data-jump="${r.target}" data-stamp="${r.stamp.slice(0,10)}">查看整机包</button>` : "<small>主干待排期</small>"}</div>
       ${r.feature_test_plan ? `<div class="rl-date"><b>特性转测</b>${e(r.feature_test_plan)}<b>主干转测</b>${e(r.test_plan || "待定")}</div>` : ""}
       <div class="rl-date"><b>合入</b><span>计划 ${e(r.plan || "待定")}</span><strong>实际 ${e(r.merged || "待定")}</strong></div>${schedule(r.feature_test_plan ? {...r,test_plan:null} : r)}
       ${editable() ? `<details><summary>更新合入与随包</summary><form data-op="route" data-id="${id}">
@@ -354,13 +411,23 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!alive(g) || request !== searchSeq) return;
     requireLists(data,"搜索结果","matches");
     const {matches} = data;
-    $(".rl-results").innerHTML = matches.map(m => `<button data-jump="${m.node}" data-stamp="${m.stamp.slice(0,10)}" data-open="${m.route || ""}" data-feature="${m.feature || ""}" data-rev="${e(m.rev || "")}">
+    $(".rl-results").innerHTML = matches.map(m => `<button data-jump="${m.node}" data-stamp="${m.stamp?.slice(0,10) || ""}" data-open="${m.route || ""}" data-feature="${m.feature || ""}" data-rev="${e(m.rev || "")}" ${!m.stamp && !m.route && !m.feature && !canImport()?"disabled":""}>
       <b>${m.number ? e(m.number)+" · " : ""}${m.name ? featureLabel(m) : e(m.code)}</b>
-      <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp.slice(0,10))}</small></button>`).join("")
+      <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp?.slice(0,10) || "待排期")}</small></button>`).join("")
       || "<small>未找到对应版本或关联记录</small>";
   }
 
   const mainTrunks = () => calendar.trunks.filter(t=>!t.feature);
+
+  async function openTrunks() {
+    if (!calendar || !canImport() || $("dialog[open]")) return;
+    const g = generation, request = ++traceSeq;
+    const data = await api(base+"trunks");
+    if (!alive(g) || request!==traceSeq || $("dialog[open]")) return;
+    requireLists(data,"主干","trunks","available");
+    if (data.serial!==calendar.serial) return load();
+    show("主干设置 · "+e(calendar.team),trunkSettings(data,e));
+  }
 
   async function openPreset(code,day="",action="preset") {
     const editing = action==="origin" || action==="target";
@@ -446,12 +513,21 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-apply class="rl-primary" ${!report.token || invalid || !(created+updated) ? "disabled" : ""}>确认导入</button></footer>`);
   }
 
-  async function write(op, body) {
+  async function write(op, body, method) {
     const g = generation, current = traceId, seq = traceSeq;
-    const result = await api(base+op, {method:["apply","preset","fork","target"].includes(op) ? "POST" : "PATCH", body:JSON.stringify(body)});
+    method ||= ["apply","preset","fork","target","inherit","trunk"].includes(op) || (op==="milestone" && !body.id) ? "POST" : "PATCH";
+    const result = await api(base+op, {method, body:JSON.stringify(body)});
     if (!alive(g)) return;
     invalidate();
-    toast(op === "apply" ? `导入成功：新增 ${result.created}，更新 ${result.updated}` : "已保存");
+    toast(op === "apply" ? `导入成功：新增 ${result.created}，更新 ${result.updated}` : method==="DELETE" ? "已删除标记" : "已保存");
+    if (op==="inherit" || op==="trunk") {
+      trunk = op==="trunk" ? result.code : "";
+      return load();
+    }
+    if (year) {
+      const day = op==="preset" ? body.rows[0].time.slice(0,10) : body.day;
+      return loadYear(day ? Number(day.slice(0,4)) : year,day);
+    }
     if (op === "fork" || op === "target" || op === "origin") {
       const day = (result.stamp || body.time || "").slice(0,10);
       const scheduled = day && result.route;
@@ -478,6 +554,26 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!btn || btn.type === "submit" && btn.form) return;
     const d = btn.dataset;
     if ("close" in d) return close();
+    if ("trunks" in d) return openTrunks();
+    if ("annual" in d) return loadYear(year || Number((center || today()).slice(0,4)));
+    if ("timeline" in d) return year ? load(center,node?.id) : load();
+    if (d.year) return loadYear(+d.year);
+    if (d.calDay) return openDay(d.calDay);
+    if (d.calendarPreset) { close(); return openPreset("",d.calendarPreset); }
+    if (d.label) {
+      btn.form.elements.label.value = d.label;
+      btn.form.elements.version.focus();
+      return;
+    }
+    if (d.editMark || d.deleteMark) {
+      const item = calendar.milestones.find(m=>m.id===Number(d.editMark || d.deleteMark));
+      if (d.editMark) return openDay(item.day,item);
+      if (!window.confirm(`确定删除 ${item.day} 的「${item.label}」标记吗？`)) return;
+      btn.disabled = true;
+      try { await write("milestone",{id:item.id,serial:calendar.serial},"DELETE"); }
+      finally { btn.disabled = false; }
+      return;
+    }
     if ("retry" in d) return load();
     if (d.editFeature) return openPreset(null,"",d.editFeature);
     if (d.step) return load(shiftDay(center,+d.step*days));
@@ -492,8 +588,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (d.trace || d.row) return trace(Number(d.trace || d.row));
     if (d.jump) {
       const g = generation;
+      if (!d.stamp) {
+        hideSearch();
+        if (d.open) return trace(+d.open);
+        if (d.feature) return trace(null,+d.feature,d.rev);
+        return openPreset("");
+      }
       trunk = "";
-      $(".rl-find input").value = "";
+      if ($(".rl-find input")) $(".rl-find input").value = "";
       await load(d.stamp, +d.jump);
       if (d.open && alive(g+1)) await trace(+d.open);
       if (d.feature && alive(g+1)) await trace(null, +d.feature, d.rev);
@@ -531,6 +633,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
 
   root.addEventListener("click", ev => click(ev).catch(error));
+  for (const type of ["mouseover","focusin","mouseout","focusout"]) {
+    root.addEventListener(type, ev => {
+      if (!year) return;
+      const btn = ev.target.closest(".rl-cal-day");
+      if (!btn || btn.contains(ev.relatedTarget) || (type==="focusin" && !btn.matches(":focus-visible"))) return;
+      previewDay(root,type.endsWith("out") ? null : btn,calendar?.days,e);
+    });
+  }
   root.addEventListener("change", ev => change(ev.target).catch(error));
   root.addEventListener("input", ev => {
     if (!ev.target.matches(".rl-find input")) return;
@@ -539,7 +649,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (term) timer = setTimeout(() => search(term).catch(error), 200);
   });
   root.addEventListener("keydown", ev => {
-    if (ev.key === "Escape") hideSearch();
+    if (ev.key === "Escape") { hideSearch(); previewDay(root,null); }
     if (ev.key === "Enter" && ev.target.matches(".rl-find input")) $(".rl-results button")?.click();
   });
   root.addEventListener("focusout", ev => {
@@ -550,7 +660,11 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const form = ev.target, values = new FormData(form);
     const {op,id} = form.dataset;
     const body = {...Object.fromEntries(values), serial:calendar.serial};
-    if (op === "preset") body.rows = presetRows(form,trunk);
+    if (op==="inherit") {
+      body.parent = +form.dataset.parent;
+      body.codes = values.getAll("codes");
+    }
+    if (op === "preset") body.rows = presetRows(form,year ? "" : trunk);
     if (["fork","target","origin"].includes(op)) {
       if (body.origin) body.origin = Number(body.origin);
       body.target = body.target ? Number(body.target) : null;

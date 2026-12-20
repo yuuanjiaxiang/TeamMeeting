@@ -42,14 +42,14 @@ def calendar(db, org, query):
     else:
         # Keep the original year API for existing integrations.
         years = [r[0] for r in db.execute(f"""SELECT DISTINCT substr({DATE},1,4) AS y
-            FROM rel_node n WHERE org=? UNION SELECT substr(feature_test_plan,1,4) FROM rel_route
+            FROM rel_node n WHERE org=? AND {DATE} IS NOT NULL UNION SELECT substr(feature_test_plan,1,4) FROM rel_route
             WHERE org=? AND feature_test_plan IS NOT NULL ORDER BY y DESC""", (org, org))]
         params["year"] = query.get("year") or (years[0] if years else "")
         result.update(years=years, year=params["year"])
         where += f" AND substr({DATE},1,4)=:year"
         feature_where += " AND substr(r.feature_test_plan,1,4)=:year"
     result["trunks"] = rows_to_list(db.execute(
-        "SELECT code,name FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
+        "SELECT code,name,inherit_from FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
     result["feature_plans"] = rows_to_list(db.execute(f"""SELECT r.id AS route,r.target,
         r.feature_test_plan AS stamp,v.code AS version,f.id AS feature,f.branch,n.trunk,
         f.forked_at,r.plan,r.merged,r.confirmed,

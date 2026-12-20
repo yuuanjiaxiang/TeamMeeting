@@ -269,6 +269,13 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 | 方法与路径 | 用途 |
 |---|---|
+| GET trunks | 需新增和编辑权限。返回本团队 trunks、直属上级 parent、可继承主干 available（仅 code、name）和 serial。根团队 parent 为空 |
+| POST trunk | 需新增和编辑权限。带 serial、code、可选 name，新建本团队主干，返回 code 和 serial |
+| POST inherit | 需新增和编辑权限。带 serial、parent（直属上级 ID）、codes（要跟随的完整主干编码数组，空数组停止全部继承）。返回 codes、updated、serial，保留本地覆盖和关联 |
+| GET year?year=2028 | 1900 至 9999 的四位年份。返回 team、year、trunks、nodes、feature_plans、milestones、serial。主干的 test_plan 或 tested 任一落入该年即返回该节点，按各日期所属年份展示。特性按目标的 stamp 展示 |
+| POST milestone | 新增日历标记。必填 serial、day（YYYY-MM-DD）、label（1 至 32 字）。可选 time（HH:MM，空为全天）、version（160 字以内）、note（300 字以内）。返回 id、serial |
+| PATCH milestone | 在新增请求字段基础上带回 id，完整替换该标记。日期、时间、版本号、标签均相同的重复标记返回 409 |
+| DELETE milestone | JSON 请求体包含 id、serial。软删除本团队的手动标记。以上标记写操作各需对应的新增、编辑或删除权限，修订号过期返回 409 |
 | PATCH node | serial、id 整机节点 ID，可更新 version、status、pack_plan、packed、test_plan、tested；至少保留一个日期，已确认随包的节点不得清空 packed。返回 target、stamp、serial |
 | PATCH ticket | serial、id 工单 ID（不是关联 ID），可更新 number、title、progress，共用工单保留所有关联；来源内同类型编号冲突返回 409 |
 | POST fork | serial、origin 节点 ID、version、forked_at 实际拉出时间，可传 name、branch、subsystem；如填 time 特性转测、plan 计划合入、merged 实际合入，须有 target 节点 ID。可传 convert 空排期 ID 代替 version 和 time，另需删除权限 |
