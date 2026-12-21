@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="/releases.css?v=20261217-edit" />
     <link rel="stylesheet" href="/release-calendar.css?v=20261220-calendar" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261216-desktop" />
+    <link rel="stylesheet" href="/interaction-fixes.css">
+    <link rel="stylesheet" href="/ui.css">
   </head>
   <body data-theme="miro">
     <div class="app-shell">
@@ -44,7 +46,7 @@
             <div id="orgTreeList" class="org-tree-list"></div>
           </div>
         </div>
-        <nav id="nav"></nav>
+        <nav id="nav" aria-label="主要功能"></nav>
         <div class="user-box">
           <div id="currentUser">未登录</div>
           <button id="viewModeBtn" class="ghost hidden" type="button">切换用户视图</button>
@@ -80,7 +82,7 @@
             <div>
               <h1 id="pageTitle">团队成员</h1>
               <button id="atlasGrantsBtn" type="button" class="hidden" aria-haspopup="dialog"><span>根管理员</span>授权白名单</button>
-              <p id="pageDesc">先看人，再看事。成员档案、职责和团队讨论都在这里。</p>
+              <p id="pageDesc">查找同事、了解分工，参与团队讨论。</p>
             </div>
             <div id="memberAtlasTabs" class="atlas-page-tabs hidden" role="navigation" aria-label="团队成员视图">
               <button type="button" data-member-tab="members">团队成员</button>
@@ -92,9 +94,11 @@
                 <label>结束<input id="toDate" type="date" /></label>
               </div>
               <button id="reminderBtn" class="secondary reminder-button hidden" type="button" aria-label="打开提醒中心">
-                提醒 <span id="reminderBadge" class="reminder-badge hidden">0</span>
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 17h18l-2-3v-4a7 7 0 0 0-14 0v4zM10 21h4M12 2v1"/></svg>提醒 <span id="reminderBadge" class="reminder-badge hidden">0</span>
               </button>
-              <button id="refreshBtn" class="secondary">刷新</button>
+              <button id="refreshBtn" class="secondary" data-tip="重新加载当前页的数据">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 9a8.5 8.5 0 1 0 0 6M20 3v6h-6"/></svg>刷新
+              </button>
             </div>
           </header>
 
@@ -243,7 +247,7 @@
               <div id="reminderList" class="reminder-list"></div>
             </div>
           </div>
-          <div id="memberEditModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="memberEditTitle">
+          <dialog id="memberEditModal" aria-labelledby="memberEditTitle">
             <div class="modal-card member-modal-card">
               <div class="modal-head">
                 <div>
@@ -273,7 +277,7 @@
                 </div>
               </form>
             </div>
-          </div>
+          </dialog>
 
           <div id="morningHistoryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="morningHistoryTitle">
             <div class="modal-card morning-history-modal-card">
@@ -455,32 +459,24 @@
             </div>
           </div>
 
-          <div id="linkDeleteModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="linkDeleteTitle" aria-hidden="true">
-            <div class="modal-card link-delete-modal-card">
-              <div class="modal-head">
-                <div>
-                  <h2 id="linkDeleteTitle">确认删除链接</h2>
-                  <p>删除后无法恢复，请确认这条链接已不再需要。</p>
-                </div>
-                <button class="modal-close" type="button" data-link-delete-close aria-label="关闭">×</button>
-              </div>
-              <div class="link-delete-confirmation">
-                <strong id="linkDeleteName">常用链接</strong>
-                <p id="linkDeleteUrl"></p>
-              </div>
-              <div class="modal-actions">
-                <button class="secondary" type="button" data-link-delete-close>取消</button>
-                <button class="danger" type="button" data-link-delete-confirm>确认删除</button>
-              </div>
-            </div>
-          </div>
-
           <section id="members" class="page active">
-            <section class="member-layout" id="memberList"></section>
+            <div class="directory-tools">
+              <label class="directory-search">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m16 16 5 5"/></svg>
+                <input type="search" id="memberSearch" aria-label="搜索成员" aria-controls="memberList" placeholder="搜索姓名、账号、岗位或技能" autocomplete="off" />
+              </label>
+              <strong id="memberTotal" role="status" aria-live="polite"></strong>
+              <button class="secondary" type="button" id="memberSearchClear" hidden>清空筛选</button>
+              <span id="memberSortHint" hidden>清空筛选后可排序</span>
+              <button class="secondary" type="button" id="memberForumJump">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5q0-2 2-2h14q2 0 2 2v11q0 2-2 2H9l-6 4zM7 8h10M7 13h6"/></svg>团队讨论区
+              </button>
+            </div>
+            <section class="member-layout" id="memberList" aria-label="成员名录"></section>
             <section class="panel team-forum-panel">
               <div class="forum-head">
                 <div>
-                  <h2>团队讨论区</h2>
+                  <h2 id="memberForumTitle" tabindex="-1">团队讨论区</h2>
                   <p>围绕现场问题、经验复盘和团队协作展开讨论。</p>
                 </div>
                 <div class="forum-head-actions">
@@ -1390,13 +1386,21 @@
           </section>
 
           <section id="system" class="page">
+            <div class="system-overview admin-only">
+              <div id="backupSummary" role="status"></div>
+              <div class="system-shortcuts">
+                <button type="button" class="secondary" data-system-section="backupTitle">数据备份</button>
+                <button type="button" class="secondary" data-system-section="recycleTitle">回收站</button>
+                <button type="button" class="secondary" data-system-section="auditTitle">审计日志</button>
+                <button type="button" id="feedbackManage" class="admin-only hidden">反馈管理</button>
+              </div>
+            </div>
             <section class="panel admin-only">
               <div class="panel-title">
                 <div>
                   <h2>系统配置中心</h2>
                   <p>维护会议、排班、Thank You、备份等全局参数。</p>
                 </div>
-                <button type="button" id="feedbackManage" class="admin-only hidden">反馈管理</button>
               </div>
               <form id="settingsForm" class="settings-form" autocomplete="off" data-form-type="other"></form>
             </section>
@@ -1404,19 +1408,19 @@
             <section class="panel admin-only">
               <div class="panel-title">
                 <div>
-                  <h2>回收站</h2>
+                  <h2 id="recycleTitle" tabindex="-1">回收站</h2>
                   <p>误删的用户、链接、团队回复和会议议题可在这里恢复。</p>
                 </div>
               </div>
               <div id="recycleBinList" class="recycle-list"></div>
             </section>
 
-            <div class="split admin-only">
-              <section class="panel">
+            <div class="system-records admin-only">
+              <section id="backupPanel" class="panel">
                 <div class="panel-title">
                   <div>
-                    <h2>数据备份</h2>
-                    <p>系统每天自动备份一次，也可以手动生成备份。</p>
+                    <h2 id="backupTitle" tabindex="-1">数据备份</h2>
+                    <p id="backupPolicy"></p>
                   </div>
                   <form id="manualBackupForm">
                     <button type="submit">立即备份</button>
@@ -1428,7 +1432,7 @@
               <section class="panel">
                 <div class="panel-title">
                   <div>
-                    <h2>审计日志</h2>
+                    <h2 id="auditTitle" tabindex="-1">审计日志</h2>
                     <p>记录关键管理操作，便于追溯责任和排查问题。</p>
                   </div>
                 </div>
@@ -1439,8 +1443,8 @@
         </section>
       </main>
     </div>
-    <script type="module" src="/app.js?v=20261220-calendar"></script>
-    <link rel="stylesheet" href="/interaction-fixes.css">
+    <script type="module" src="/app.js?v=rust-ui"></script>
+
     <script type="module" src="/feedback.js"></script>
   </body>
 </html>

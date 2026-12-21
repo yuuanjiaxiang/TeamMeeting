@@ -1,3 +1,4 @@
+import { confirmAction } from "./ui.js";
 import {maps,kinds,isoToday,mapContent,empty} from "./atlas-render.js";
 import {entryEditor,grantPanel} from "./atlas-forms.js";
 import {bindGrowth} from "./atlas-charts.js";
@@ -182,7 +183,10 @@ export function createTeamMaps({root,grantsButton,api,context,toast,escapeHtml:e
         if(!option){err("账号不可用");return;}
         fields.org_id.value=String(g.org_id);option.click();fields.mode.focus();});
       body.querySelectorAll("[data-revoke]").forEach(b=>b.onclick=async()=>{const g=out.grants.find(g=>g.id===Number(b.dataset.revoke));
-        if(!active()||!window.confirm("撤销这条账号授权？此后的请求将按剩余授权重新判断。"))return;b.disabled=true;
+        if (!active() || !await confirmAction(b, {
+          title: "撤销这条账号授权？", detail: "该账号的访问权限将按剩余授权重新判断。", action: "撤销授权",
+        }) || !active()) return;
+        b.disabled=true;
         try{await write("/grants/"+g.id,"DELETE",{version:g.version});if(active()){toast("授权已撤销");await grants();}}catch(ex){err(ex.message);b.disabled=false;}});
     }catch(err){if(valid(ctx,n)&&ticket===dialogSeq)toast(err.message);}
   }

@@ -1,3 +1,4 @@
+import { confirmAction } from "./ui.js";
 import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261217-edit";
 import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
@@ -568,7 +569,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (d.editMark || d.deleteMark) {
       const item = calendar.milestones.find(m=>m.id===Number(d.editMark || d.deleteMark));
       if (d.editMark) return openDay(item.day,item);
-      if (!window.confirm(`确定删除 ${item.day} 的「${item.label}」标记吗？`)) return;
+      const id = generation;
+      if (!item || !await confirmAction(btn, {
+        title: "删除日历标记？", detail: `将从 ${item.day} 移除「${item.label}」。`, action: "删除标记",
+      }) || !alive(id)) return;
       btn.disabled = true;
       try { await write("milestone",{id:item.id,serial:calendar.serial},"DELETE"); }
       finally { btn.disabled = false; }

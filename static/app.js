@@ -1,10 +1,12 @@
+import { filterMembers } from "./member-directory.js";
+import { bindInteractions, cancelDecision, confirmAction, editEvidence, clearFormError, showFormError } from "./ui.js";
 import { createTeamMaps } from "./team-maps.js";
 import { createReleases } from "./releases.js?v=20261220-calendar";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
 import { createMorningFollowup, matchesMorningFocus, newestMorningHistory } from "./morning-followup.js";
-import { meetingParticipants } from "./meeting-participants.js";
+import { isLocalMeeting, meetingParticipants } from "./meeting-participants.js";
 import { createMeetingWorkspace } from "./meeting-workspace.js";
 import { buildMinutesDocument } from "./meeting-minutes.js";
 import { createDashboardDetails } from "./dashboard-details.js";
@@ -112,21 +114,21 @@ const morningFollowup = createMorningFollowup({
 });
 
 const pages = [
-  ["members", "👥", "团队成员", "先看人，再看事。成员档案、职责和团队讨论都在这里。"],
-  ["moments", "◈", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
-  ["dashboard", "⌂", "工作台", "快速查看团队本周重点数据。"],
+  ["members", "M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12.5 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3.4a4 4 0 0 1 0 7.2M17 14.3a5 5 0 0 1 5 5V21", "团队成员", "查找同事、了解分工，参与团队讨论。"],
+  ["moments", "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 17l6-6 5 5 3-3 4 4M17 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0", "团队时刻", "用图片和事迹沉淀团队关键事件。"],
+  ["dashboard", "M3 3h7v10H3zM14 3h7v6h-7zM14 13h7v8h-7zM3 17h7v4H3z", "工作台", "快速查看团队本周重点数据。"],
   ["team-maps", "", "四张地图", "业务、组织、人才与氛围"],
-  ["archive", "⌕", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
-  ["morning", "☀", "早例会", "按人追踪当天事项、风险和下一步。"],
-  ["processes", "✓", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
-  ["releases", "⑂", "版本管理", "查看全年转测与交付节点，追溯特性分支、合入记录和关联工单。"],
-  ["meetings", "▦", "会议沙盘", "按会议沉淀议题、参会签到和行动项。"],
-  ["shifts", "◷", "机台排班", "用月历查看白班/夜班，并统计周期工时。"],
-  ["rules", "★", "红黑榜", "发布规则、记录积分，并按时间查看排行。"],
-  ["thanks", "♥", "Thank You", "每周感谢帮助过自己的团队成员。"],
-  ["links", "↗", "常用链接", "归档团队常用系统、文档和工具入口。"],
-  ["users", "⚙", "用户管理", "管理员维护账号和权限。"],
-  ["system", "▣", "系统管理", "配置、备份和审计日志。"],
+  ["archive", "M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5", "搜索归档", "跨年度搜索会议、讨论和早例会事项。"],
+  ["morning", "M2 17h20M5 21h14M7 17a5 5 0 0 1 10 0M12 3v4M4 8l2 2M20 8l-2 2", "早例会", "按人追踪当天事项、风险和下一步。"],
+  ["processes", "M3 3h7v7H3zM14 14h7v7h-7zM14 6h3q1 0 1 1v3M10 18H7q-1 0-1-1v-3", "流程中心", "从团队模板生成个人流程，并按 Checklist 推进。"],
+  ["releases", "M6 8v8M8 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0M8 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M18 8c0 7-10 2-12 8", "版本管理", "查看全年转测与交付节点，追溯特性分支、合入记录和关联工单。"],
+  ["meetings", "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 15l3 3 5-5", "会议沙盘", "按会议沉淀议题、参会签到和行动项。"],
+  ["shifts", "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 0 1 19 0ZM12 6v6l4 2", "机台排班", "用月历查看白班/夜班，并统计周期工时。"],
+  ["rules", "M8 20v-6H3v6h18V10h-5v10M8 14V4h8v6", "红黑榜", "发布规则、记录积分，并按时间查看排行。"],
+  ["thanks", "M12 21S2 14.5 2 9a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-10 12-10 12Z", "Thank You", "每周感谢帮助过自己的团队成员。"],
+  ["links", "M9 14l6-6M10 7l3-3a5 5 0 0 1 7 7l-3 3M14 17l-3 3a5 5 0 0 1-7-7l3-3", "常用链接", "归档团队常用系统、文档和工具入口。"],
+  ["users", "M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 21v-1a6 6 0 0 1 8-6M17 11l5 2v3q0 3-5 6-5-3-5-6v-3z", "用户管理", "管理员维护账号和权限。"],
+  ["system", "M3 6h4M11 6h10M3 12h10M17 12h4M3 18h4M11 18h10M11 6a2 2 0 1 1-4 0 2 2 0 0 1 4 0M17 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0M11 18a2 2 0 1 1-4 0 2 2 0 0 1 4 0", "系统管理", "配置、备份和审计日志。"],
 ];
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -170,7 +172,6 @@ const teamReactionEmojiAssets = {
 };
 const teamReactionEmojiDataSource = "/vendor/emoji-picker-element-data/zh/emojibase/data.json";
 let activeReactionTarget = null;
-let pendingLinkDeleteId = null;
 let activePageRefreshId = 0;
 let authSyncInFlight = false;
 let authGeneration = 0;
@@ -350,6 +351,11 @@ async function selectOrganizationPath(path) {
   url.pathname = unit.route;
   url.searchParams.set("view", state.currentPage);
   window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  cancelDecision();
+  $("#memberSearch").value = "";
+  state.members = [];
+  $("#memberList").replaceChildren();
+  $("#memberTotal").textContent = "";
   state.organization.selected = unit;
   renderOrganizationSwitcher();
   state.thankUsers = [];
@@ -651,14 +657,14 @@ async function momentFilesToData(fileList) {
 function toast(message) {
   if (!message) return;
   const el = $("#toast");
-  document.body.append(el);
+  if (el.parentNode !== document.body) document.body.append(el);
   el.setAttribute("role", "status");
-  if (el.showPopover) {
+  el.classList.remove("hidden");
+  if (el.showPopover && !el.matches(":popover-open")) {
     el.setAttribute("popover", "manual");
     el.showPopover();
   }
   el.textContent = message;
-  el.classList.remove("hidden");
   clearTimeout(window.__toastTimer);
   const duration = Math.min(9000, Math.max(2200, String(message).length * 90));
   window.__toastTimer = setTimeout(() => {
@@ -736,8 +742,12 @@ function applyAuthView() {
       ? "待管理员分类"
       : (state.user?.user_type_name || "类型用户");
   const modeText = isAdminAccount() ? (isAdminView() ? "管理视图" : "用户视图") : "";
-  const orgText = state.organization?.selected?.name || state.user?.org_unit_name || "";
-  $("#currentUser").textContent = state.user ? `${state.user.display_name} · ${roleText}${orgText ? ` · ${orgText}` : ""}${modeText ? ` · ${modeText}` : ""}` : "访客 · 只读";
+  const account = $("#currentUser");
+  const identity = document.createElement("strong");
+  identity.textContent = state.user?.display_name || "访客";
+  const context = document.createElement("span");
+  context.textContent = state.user ? [roleText, modeText].filter(Boolean).join(" · ") : "只读";
+  account.replaceChildren(identity, context);
   renderOrganizationSwitcher();
   $("#logoutBtn")?.classList.toggle("hidden", guest);
   $("#passwordBtn")?.classList.toggle("hidden", guest);
@@ -778,6 +788,13 @@ function applyAuthView() {
 }
 
 async function transitionToLoggedOut(showLogin = true, refresh = true) {
+  cancelDecision();
+  $$(".ui-alert").forEach(alert => alert.remove());
+  $("#memberSearch").value = "";
+  state.members = [];
+  $("#memberList").replaceChildren();
+  $("#memberTotal").textContent = "";
+  closeMemberEditModal();
   const generation = ++authGeneration;
   teamMaps.leave();
   releases.leave();
@@ -848,11 +865,18 @@ async function syncAuthState(force = false) {
 function renderNav() {
   $("#nav").innerHTML = pages
     .filter(([id]) => id !== "team-maps" && (canAccessPage(id) || id === "members" && canAccessPage("team-maps")))
-    .map(([id, icon, title]) => `<button class="nav-item ${state.currentPage === id || id === "members" && state.currentPage === "team-maps" ? "active" : ""}" data-page="${id === "members" && !canAccessPage(id) ? "team-maps" : id}"><span>${icon}</span>${title}</button>`)
+    .map(([id, icon, title]) => {
+      const active = state.currentPage === id || id === "members" && state.currentPage === "team-maps";
+      const page = id === "members" && !canAccessPage(id) ? "team-maps" : id;
+      return `<button class="nav-item ${active ? "active" : ""}" type="button" data-page="${page}" ${active ? 'aria-current="page"' : ""}>
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icon}"/></svg>${title}
+      </button>`;
+    })
     .join("");
 }
 
 function switchPage(id, updateRoute = true) {
+  cancelDecision();
   if (!canAccessPage(id)) id = firstAccessiblePage();
   if (isGuest()) {
     state.showLogin = false;
@@ -2941,7 +2965,8 @@ async function loadSystemAdmin() {
     api("/api/recycle-bin"),
   ]);
   state.settings = settings.settings;
-  state.backups = backups.backups;
+  state.backups = backups.backups || [];
+  clearFormError($("#backupPanel"));
   state.auditLogs = logs.logs;
   state.recycleBin = recycle.items || [];
   renderSettings();
@@ -3259,6 +3284,19 @@ function openSsoDiagnosticModal() {
 function renderBackups() {
   const list = $("#backupList");
   if (!list) return;
+  const auto = state.settings.find(item => item.key === "backup_auto_enabled")?.value;
+  const retention = Number(state.settings.find(item => item.key === "backup_retention_days")?.value);
+  const policy = auto === "1" ? "每日自动备份已开启" : auto === "0" ? "自动备份已关闭" : "自动备份状态未知";
+  const keep = retention > 0 ? `自动备份保留 ${retention} 天` : retention === 0 ? "自动备份不清理" : "";
+  $("#backupPolicy").textContent = [policy, auto === "1" && keep, "可随时手动备份"].filter(Boolean).join(" · ");
+  const summary = $("#backupSummary");
+  const last = state.backups.find(backup => backup.verify_status === "ok");
+  const warning = state.backups[0]?.verify_status === "failed";
+  const latest = last ? `最近一份已校验备份 · ${shortDateTime(last.created_at)} · ${formatBytes(last.size_bytes)}`
+    : state.backups.length ? "暂无通过校验的备份" : "暂无备份，建议立即备份";
+  summary.classList.toggle("needs-attention", !last || warning || auto === "0");
+  summary.innerHTML = `<strong>${warning ? "最新备份校验失败" : escapeHtml(policy)}</strong>
+    <span>${escapeHtml(latest)}</span>`;
   list.innerHTML = state.backups.length ? `
     <table class="backup-table">
       <thead><tr><th>文件</th><th>类型</th><th>大小</th><th>创建时间</th><th>校验 / 恢复</th><th>操作</th></tr></thead>
@@ -3279,14 +3317,43 @@ function renderBackups() {
             </td>
             <td>
               <div class="backup-actions">
-                <a class="link-url" href="/api/backups/download?file=${encodeURIComponent(backup.filename)}">下载</a>
+                ${state.permissions.canDownloadBackups ? `<a class="link-url" href="/api/backups/download?file=${encodeURIComponent(backup.filename)}">下载</a>` : ""}
                 <button class="secondary backup-verify-btn" type="button" data-backup-file="${escapeHtml(backup.filename)}">校验</button>
-                <button class="danger backup-restore-btn" type="button" data-backup-file="${escapeHtml(backup.filename)}">恢复</button>
+                ${state.permissions.canRestoreBackups ? `<button class="danger backup-restore-btn" type="button" data-backup-file="${escapeHtml(backup.filename)}">恢复</button>` : ""}
               </div>
             </td>
           </tr>`).join("")}
       </tbody>
     </table>` : "<p>暂无备份</p>";
+}
+
+async function runBackupAction(action, filename) {
+  const panel = $("#backupPanel");
+  const generation = authGeneration;
+  if (panel.getAttribute("aria-busy") === "true") return;
+  panel.setAttribute("aria-busy", "true");
+  clearFormError(panel);
+  const buttons = $$("button", panel);
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    const data = await api("/api/backups" + action, {
+      method: "POST", body: JSON.stringify(filename ? { filename } : {}),
+    });
+    if (action === "/restore") {
+      window.location.reload();
+      return;
+    }
+    if (generation !== authGeneration || !isAdminView()) return;
+    state.backups = data.backups || state.backups;
+    renderBackups();
+    if (data.ok === false) showFormError(panel, data.message || "备份校验失败");
+    else toast(data.message || "备份操作完成");
+  } catch (error) {
+    if (generation === authGeneration && isAdminView()) showFormError(panel, error);
+  } finally {
+    buttons.forEach(button => { button.disabled = false; });
+    panel.removeAttribute("aria-busy");
+  }
 }
 
 function renderArchiveYears() {
@@ -4009,7 +4076,8 @@ function openMeetingAttendanceModal(meetingId) {
   const meeting = state.meetings.find((entry) => Number(entry.id) === Number(meetingId));
   const modal = $("#meetingAttendanceModal");
   if (!meeting || !modal) return;
-  const editable = Boolean(state.user) && state.user.role !== "guest" && !meeting.inherited && !meetingIsLocked(meeting);
+  if (!isLocalMeeting(meeting, state.organization)) return;
+  const editable = Boolean(state.user) && state.user.role !== "guest" && state.user.user_type !== "guest" && !meetingIsLocked(meeting);
   $("#meetingAttendanceSubtitle").textContent = `${meetingScheduleLabel(meeting)} · ${meeting.title}${editable ? " · 点击即保存" : " · 只读"}`;
   $("#meetingAttendanceSummary").innerHTML = renderMeetingAttendanceSummary(meeting);
   $("#meetingAttendanceList").innerHTML = editable ? renderAttendance(meeting) : renderAttendanceReadonly(meeting);
@@ -4058,10 +4126,11 @@ function renderAttendance(meeting) {
 }
 
 function buildAttendanceDashboard(meetings = []) {
+  const localMeetings = meetings.filter(meeting => isLocalMeeting(meeting, state.organization));
   const attendanceUsers = state.meetingUsers;
   const activeUsers = attendanceUsers.filter((user) => user.active !== 0);
   return activeUsers.map((user) => {
-    const invitedMeetings = meetings.filter((meeting) => meetingParticipants(meeting, [user]).length);
+    const invitedMeetings = localMeetings.filter((meeting) => meetingParticipants(meeting, [user]).length);
     const totalMeetings = invitedMeetings.length;
     const stats = {
       user,
@@ -4671,10 +4740,14 @@ async function setMeetingListScope(scope) {
   await loadMeetings();
 }
 
-async function updateMeetingStatus(meetingId, status) {
+async function updateMeetingStatus(trigger, meetingId, status) {
   const meta = meetingStatusMeta[status];
-  if (!meta) return;
-  if (["completed", "archived"].includes(status) && !window.confirm(`确定将会议设为“${meta[0]}”吗？议题和纪要将进入只读状态。`)) return;
+  const meeting = state.meetings.find(item => Number(item.id) === Number(meetingId));
+  if (!meta || !isAdminView() || !isLocalMeeting(meeting, state.organization)) return;
+  if (["completed", "archived"].includes(status) && !await confirmAction(trigger, {
+    title: `将会议设为「${meta[0]}」？`, detail: "议题和纪要将进入只读状态。",
+    action: `设为${meta[0]}`, modal: true, danger: false,
+  })) return;
   const data = await api(`/api/meetings/${meetingId}`, { method: "PATCH", body: JSON.stringify({ status }) });
   state.meetings = data.meetings || state.meetings;
   await loadMeetings();
@@ -5166,7 +5239,7 @@ Object.entries({
 async function refreshPageData(id = state.currentPage) {
   const requestId = ++activePageRefreshId;
   requestScheduler.invalidate();
-  $$('[aria-busy="true"]').forEach((element) => element.removeAttribute("aria-busy"));
+  $$('.page[aria-busy="true"]').forEach((element) => element.removeAttribute("aria-busy"));
   if (!canLoadPageData(id)) return;
   const page = document.getElementById(id);
   page?.setAttribute("aria-busy", "true");
@@ -5185,6 +5258,12 @@ async function refreshAll() {
   if (!isGuest()) loadReminders().catch((error) => { if (error.name !== "AbortError") console.warn("Reminder refresh failed"); });
 }
 
+function reportFormError(form, error) {
+  // A follow-up refresh can fail after the editor has already closed.
+  if (form?.getClientRects().length) showFormError(form, error);
+  else toast(error.message || String(error));
+}
+
 function bindForm(id, handler) {
   const form = $(id);
   if (!form) return;
@@ -5195,17 +5274,16 @@ function bindForm(id, handler) {
     const buttons = [...form.querySelectorAll('button[type="submit"], button:not([type])')];
     const disabled = buttons.map((button) => button.disabled);
     buttons.forEach((button) => { button.disabled = true; });
+    let saved = false;
     try {
       await handler(formData(form), form);
+      saved = true;
       form.reset();
       syncMorningChoiceGroups(form);
       await refreshAll();
       toast("已保存");
     } catch (error) {
-      toast(error.message);
-      if (error.status === 409) {
-        refreshPageData(state.currentPage).catch(() => {});
-      }
+      reportFormError(form, saved ? `已保存，刷新页面失败。${error.message}` : error);
     } finally {
       delete form.dataset.submitting;
       buttons.forEach((button, index) => { button.disabled = disabled[index]; });
@@ -5633,17 +5711,6 @@ function filledText(value) {
   return String(value || "").trim();
 }
 
-function memberPersona(member, skills = []) {
-  const rows = [
-    ["技能", skills.map(escapeHtml).join(" / ")],
-    ["擅长问题", escapeHtml(filledText(member.expertise))],
-  ].filter(([, value]) => value);
-  if (!rows.length) return "";
-  return `<div class="member-persona">
-    ${rows.map(([label, value]) => `<div><span>${label}</span><strong>${value}</strong></div>`).join("")}
-  </div>`;
-}
-
 function renderAvatar(member) {
   return member.avatar_url
     ? `<img class="avatar" src="${escapeHtml(member.avatar_url)}" alt="${escapeHtml(member.name)}">`
@@ -5706,9 +5773,8 @@ async function loadSessions() {
 
 function closeMemberEditModal() {
   const modal = $("#memberEditModal");
-  if (!modal) return;
-  modal.classList.add("hidden");
-  modal.setAttribute("aria-hidden", "true");
+  if (!modal?.open) return;
+  modal.close();
   document.body.classList.remove("modal-open");
 }
 
@@ -5738,30 +5804,6 @@ function toggleLinkActionMenu(button) {
   closeLinkActionMenus(shouldOpen ? linkId : null);
 }
 
-function closeLinkDeleteModal() {
-  const modal = $("#linkDeleteModal");
-  if (!modal) return;
-  modal.classList.add("hidden");
-  modal.setAttribute("aria-hidden", "true");
-  pendingLinkDeleteId = null;
-  document.body.classList.remove("modal-open");
-}
-
-function openLinkDeleteModal(linkId) {
-  if (!canOperate("links", "delete")) return;
-  const link = state.links.find((item) => Number(item.id) === Number(linkId));
-  const modal = $("#linkDeleteModal");
-  if (!link || !modal) return;
-  pendingLinkDeleteId = link.id;
-  $("#linkDeleteName").textContent = link.title || "常用链接";
-  $("#linkDeleteUrl").textContent = link.url || "";
-  closeLinkActionMenus();
-  modal.classList.remove("hidden");
-  modal.setAttribute("aria-hidden", "false");
-  document.body.classList.add("modal-open");
-  $("[data-link-delete-confirm]", modal)?.focus();
-}
-
 function openLinkEditModal(linkId) {
   if (!canOperate("links", "edit")) return;
   const link = state.links.find((item) => Number(item.id) === Number(linkId));
@@ -5770,6 +5812,7 @@ function openLinkEditModal(linkId) {
   if (!link || !modal || !form) return;
   closeLinkActionMenus();
   populateSelects();
+  form.reset();
   form.dataset.linkId = link.id;
   form.elements.title.value = link.title || "";
   form.elements.url.value = link.url || "";
@@ -5800,7 +5843,6 @@ async function deleteLink(linkId) {
   const data = await api(`/api/links/${linkId}`, { method: "DELETE" });
   state.links = data.links || state.links.filter((item) => Number(item.id) !== Number(linkId));
   renderLinks();
-  closeLinkDeleteModal();
   toast(data.message || "链接已删除");
 }
 
@@ -5824,67 +5866,85 @@ function openMemberEditModal(memberId) {
   $("#memberEditAccount").textContent = member.account ? `账号 ${member.account}` : "未绑定账号";
   $("#memberEditAvatarPreview").innerHTML = renderAvatarPreview(member);
   $("#memberEditAvatarPreview").classList.toggle("has-image", Boolean(member.avatar_url));
-  modal.classList.remove("hidden");
-  modal.setAttribute("aria-hidden", "false");
+  modal.showModal();
+  modal.scrollTop = 0;
   document.body.classList.add("modal-open");
-  form.elements.title.focus();
+  form.elements.title.focus({ preventScroll: true });
 }
 
-function renderMemberCard(member, memberIndex = 0, memberCount = 1) {
+function renderMemberCard(member, index, sortable) {
   const canEdit = canOperate("members", "edit") && (isAdminView() || member.user_id === state.user?.id);
-  const skills = member.skills || [];
-  const tags = member.tags || [];
-  const responsibilities = filledText(member.responsibilities);
-  const comment = filledText(member.comment);
   const account = filledText(member.account);
+  const tags = member.tags || [];
+  const details = [
+    ["职责", filledText(member.responsibilities) || "待补充"],
+    ["技能", (member.skills || []).join("、")],
+    ["擅长", filledText(member.expertise)],
+    ["备注", filledText(member.comment)],
+  ].filter(([, value]) => value);
   return `
-    <article class="member-card profile-only" data-member-id="${member.id}">
+    <article class="member-card profile-only" data-member-id="${member.id}" data-tone="${Number(member.id) % 4}">
       <section class="member-profile">
-        ${isAdminView() ? `
-          <div class="member-order-actions" aria-label="调整成员顺序">
-            <span class="member-drag-handle" draggable="true" data-member-drag-id="${member.id}" title="拖动调整顺序" aria-label="拖动调整成员顺序">⋮⋮</span>
-            <button class="member-order-btn" type="button" data-member-id="${member.id}" data-order-direction="up" title="向前移动" ${memberIndex === 0 ? "disabled" : ""}>↑</button>
-            <button class="member-order-btn" type="button" data-member-id="${member.id}" data-order-direction="down" title="向后移动" ${memberIndex === memberCount - 1 ? "disabled" : ""}>↓</button>
-          </div>` : ""}
         <div class="member-head">
           ${renderAvatar(member)}
-          <div>
-            <h3>${escapeHtml(member.name)}${account ? `<span class="member-account">账号 ${escapeHtml(account)}</span>` : ""}</h3>
-            ${member.title ? `<p class="member-title">${escapeHtml(member.title)}</p>` : ""}
+          <div class="member-identity">
+            <h3>${escapeHtml(member.name)}</h3>
+            ${account ? `<span class="member-account">${escapeHtml(account)}</span>` : ""}
           </div>
+          ${member.title ? `<p class="member-title">${escapeHtml(member.title)}</p>` : ""}
         </div>
-        ${tags.length ? `<div class="tags">${tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
-        <div class="member-brief">
-          <p><strong>职责：</strong>${responsibilities ? escapeHtml(responsibilities) : "待补充"}</p>
-          ${comment ? `<p>${escapeHtml(comment)}</p>` : ""}
-        </div>
-        ${memberPersona(member, skills)}
-        ${canEdit ? `
-          <button class="secondary member-edit-btn" type="button" data-member-id="${member.id}">编辑资料</button>` : ""}
+        ${tags.length ? `<div class="tags">${tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join("")}</div>` : ""}
+        <dl class="member-facts">
+          ${details.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}
+        </dl>
+        ${canEdit || sortable ? `<footer>
+          ${canEdit ? `<button class="secondary member-edit-btn" type="button" data-member-id="${member.id}">编辑资料</button>` : ""}
+          ${sortable ? `<div class="member-order-actions" role="group" aria-label="调整${escapeHtml(member.name)}的顺序">
+            <span class="member-drag-handle" draggable="true" data-member-drag-id="${member.id}" data-tip="拖动调整顺序" aria-hidden="true">⋮⋮</span>
+            <button class="member-order-btn" type="button" data-member-id="${member.id}" data-order-direction="up" aria-label="向前移动" data-tip="向前移动一位" ${index === 0 ? "disabled" : ""}>↑</button>
+            <button class="member-order-btn" type="button" data-member-id="${member.id}" data-order-direction="down" aria-label="向后移动" data-tip="向后移动一位" ${index === state.members.length - 1 ? "disabled" : ""}>↓</button>
+          </div>` : ""}
+        </footer>` : ""}
       </section>
     </article>`;
 }
 
 function renderMemberCards() {
-  return state.members.map((member, index) => renderMemberCard(member, index, state.members.length)).join("");
+  const query = $("#memberSearch").value.trim();
+  const matches = filterMembers(state.members, query);
+  const sortable = isAdminView() && !query;
+  $("#memberTotal").textContent = query ? `找到 ${matches.length} / ${state.members.length} 人` : `共 ${matches.length} 人`;
+  $("#memberSearchClear").hidden = !query;
+  $("#memberSortHint").hidden = !query || !isAdminView();
+  $("#memberList").innerHTML = matches.length
+    ? matches.map((member, index) => renderMemberCard(member, index, sortable)).join("")
+    : `<div class="member-empty">${query ? "没有匹配的成员，试试其他姓名、账号或技能。" : "当前团队暂无成员。"}</div>`;
 }
 
 async function saveMemberOrder(nextMembers, successMessage = "成员顺序已保存") {
+  if ($("#memberSearch").value.trim() || $("#memberList").ariaBusy === "true") return;
+  const generation = authGeneration;
+  const scope = selectedOrganizationPath();
+  $("#memberList").ariaBusy = "true";
   const previousMembers = [...state.members];
   state.members = nextMembers;
-  $("#memberList").innerHTML = renderMemberCards();
+  renderMemberCards();
   try {
     const data = await api("/api/members/order", {
       method: "PATCH",
       body: JSON.stringify({ member_ids: state.members.map((item) => item.id) }),
     });
+    if (generation !== authGeneration || scope !== selectedOrganizationPath()) return;
     state.members = data.members || state.members;
-    $("#memberList").innerHTML = renderMemberCards();
+    renderMemberCards();
     toast(successMessage);
   } catch (error) {
+    if (generation !== authGeneration || scope !== selectedOrganizationPath()) return;
     state.members = previousMembers;
-    $("#memberList").innerHTML = renderMemberCards();
+    renderMemberCards();
     throw error;
+  } finally {
+    $("#memberList").ariaBusy = "false";
   }
 }
 
@@ -6177,7 +6237,7 @@ async function loadMembers() {
     loadForumTopics(),
   ]);
   state.members = membersData.members;
-  $("#memberList").innerHTML = renderMemberCards();
+  renderMemberCards();
   if (!isAdminView()) state.users = state.members.filter((member) => member.user_id).map((member) => ({id: member.user_id, display_name: member.linked_user || member.name, active: 1}));
   populateSelects();
 }
@@ -6227,6 +6287,7 @@ function moveMeetingMonth(delta) {
 }
 
 function bindEvents() {
+  bindInteractions();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && state.user) syncAuthState().catch(() => {});
   });
@@ -6256,7 +6317,7 @@ function bindEvents() {
       switchPage(pageFromLocation() || state.currentPage);
       await refreshAll();
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     }
   });
 
@@ -6354,7 +6415,7 @@ function bindEvents() {
       await loadUsers();
       toast(id ? "团队层级已更新" : "团队层级已创建");
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     }
   });
 
@@ -6378,13 +6439,13 @@ function bindEvents() {
   });
   $("#momentEditForm")?.addEventListener("submit", (event) => {
     event.preventDefault();
-    submitMomentForm(event.currentTarget).catch((error) => toast(error.message));
+    submitMomentForm(event.target).catch((error) => reportFormError(event.target, error));
   });
   $("#momentEditForm")?.elements.images?.addEventListener("change", (event) => {
     const moment = state.moments.find((item) => Number(item.id) === Number(state.editingMomentId));
     renderMomentImagePreview(moment, event.target.files || []);
   });
-  document.addEventListener("click", (event) => {
+  document.addEventListener("click", async (event) => {
     const galleryTrigger = event.target.closest("[data-moment-gallery-id]");
     if (galleryTrigger) {
       openMomentGallery(galleryTrigger.dataset.momentGalleryId, galleryTrigger.dataset.momentGalleryIndex);
@@ -6429,7 +6490,10 @@ function bindEvents() {
     const deleteButton = event.target.closest(".moment-delete-button");
     if (deleteButton) {
       const moment = state.moments.find((item) => Number(item.id) === Number(deleteButton.dataset.momentId));
-      if (!moment || !window.confirm(`确定删除团队时刻“${moment.title}”吗？可在回收站恢复。`)) return;
+      if (!moment || !await confirmAction(deleteButton, {
+        title: "删除团队时刻？", detail: `「${moment.title}」将移至回收站，可恢复。`,
+        action: "移至回收站",
+      })) return;
       api(`/api/team-moments/${moment.id}`, { method: "DELETE" })
         .then((data) => {
           state.moments = data.moments || [];
@@ -6497,7 +6561,7 @@ function bindEvents() {
       await loadRulesAndScores();
       toast("红黑榜显示设置已保存");
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     } finally {
       if (button) button.disabled = false;
     }
@@ -6539,7 +6603,7 @@ function bindEvents() {
       await loadProcesses();
       toast(result.message || (templateId ? "流程模板已更新" : "流程模板已创建"));
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -6573,7 +6637,7 @@ function bindEvents() {
       await loadProcesses();
       toast("已生成个人流程");
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -6624,7 +6688,7 @@ function bindEvents() {
       closeForumCreateModal();
       toast(editingId ? "讨论已更新" : "讨论已发布");
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     } finally {
       if (submit) submit.disabled = false;
     }
@@ -6654,7 +6718,17 @@ function bindEvents() {
       if (submit) submit.disabled = false;
     }
   });
-  bindForm("#manualBackupForm", () => api("/api/backups", { method: "POST", body: "{}" }));
+  $("#manualBackupForm").addEventListener("submit", event => {
+    event.preventDefault();
+    runBackupAction("");
+  });
+  $$("[data-system-section]").forEach(button => {
+    button.addEventListener("click", () => {
+      const heading = document.getElementById(button.dataset.systemSection);
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start" });
+    });
+  });
 
   $("#meetingCreateForm")?.addEventListener("change", updateMeetingParticipantCount);
   $("#meetingParticipantSearch")?.addEventListener("input", (event) => {
@@ -6679,7 +6753,7 @@ function bindEvents() {
       try {
         await createMeetingFromForm(form);
       } catch (error) {
-        toast(error.message);
+        reportFormError(event.target, error);
       } finally {
         delete form.dataset.submitting;
         if (form.id === "meetingCreateForm") updateMeetingParticipantCount();
@@ -6698,7 +6772,7 @@ function bindEvents() {
       await openMeetingEmail(form.elements.meeting_id.value, Boolean(form.elements.include_thanks.checked));
       closeMeetingEmailModal();
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
     } finally {
       submit.disabled = false;
       submit.textContent = "生成邮件";
@@ -6716,7 +6790,7 @@ function bindEvents() {
         owner_id: $(".meeting-agenda-owner", row)?.value || null,
       };
     }).filter(Boolean);
-    if (!items.length) return toast("请至少勾选一个预设议题");
+    if (!items.length) return showFormError(form, "请至少勾选一个预设议题");
     const submit = $("#meetingAgendaSubmitBtn");
     submit.disabled = true;
     submit.textContent = "正在加入";
@@ -6741,7 +6815,7 @@ function bindEvents() {
       renderMeetingDetail(current || null);
       toast(response.message || "议题已加入");
     } catch (error) {
-      toast(error.message);
+      reportFormError(event.target, error);
       updateMeetingAgendaSelection();
     } finally {
       submit.textContent = "加入本场会议";
@@ -6851,15 +6925,30 @@ function bindEvents() {
     memberForm.addEventListener("submit", async (event) => {
       event.preventDefault();
       try {
-        await submitMemberForm(event.currentTarget);
-        event.currentTarget.reset();
+        await submitMemberForm(memberForm);
+        memberForm.reset();
         await refreshAll();
         toast("成员已保存");
       } catch (error) {
-        toast(error.message);
+        reportFormError(event.target, error);
       }
     });
   }
+
+  $("#memberSearch").addEventListener("input", renderMemberCards);
+  $("#memberSearchClear").addEventListener("click", () => {
+    $("#memberSearch").value = "";
+    renderMemberCards();
+    $("#memberSearch").focus();
+  });
+  $("#memberForumJump").addEventListener("click", () => {
+    $("#memberForumTitle").focus({ preventScroll: true });
+    $("#memberForumTitle").scrollIntoView({ block: "start" });
+  });
+  $("#memberEditModal").addEventListener("cancel", event => {
+    event.preventDefault();
+    closeMemberEditModal();
+  });
 
   $("#forumSearchInput")?.addEventListener("input", (event) => {
     state.forumSearch = event.target.value || "";
@@ -6879,6 +6968,7 @@ function bindEvents() {
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
+      if (document.querySelector("dialog[open]")) return;
       closeMomentGallery();
       closePasswordModal();
       closeUserTypePermissionModal();
@@ -6894,7 +6984,6 @@ function bindEvents() {
       closeMeetingEmailModal();
       closeMemberScoreModal();
       closeLinkEditModal();
-      closeLinkDeleteModal();
       closeLinkActionMenus();
       closeReminderModal();
       closeForumCreateModal();
@@ -6925,7 +7014,7 @@ function bindEvents() {
     }
   });
 
-  document.body.addEventListener("click", (event) => {
+  document.body.addEventListener("click", async (event) => {
     if (event.target.closest("#ssoOneAccessPresetBtn")) {
       applyOneAccessPreset();
       return;
@@ -6955,7 +7044,10 @@ function bindEvents() {
       const card = processReview.closest("[data-process-approval-card]");
       const reviewNote = $("[data-process-review-note]", card)?.value.trim() || "";
       const action = processReview.dataset.processReview;
-      if (action === "reject" && !reviewNote && !window.confirm("未填写驳回原因，仍要继续吗？")) return;
+      if (action === "reject" && !reviewNote && !await confirmAction(processReview, {
+        title: "未填写驳回原因", detail: "申请人将无法看到本次驳回的具体原因。",
+        action: "直接驳回",
+      })) return;
       processReview.disabled = true;
       api(`/api/process-template-approvals/${processReview.dataset.processRequestId}`, {
         method: "PATCH",
@@ -7032,7 +7124,10 @@ function bindEvents() {
     const processTemplateDelete = event.target.closest("[data-process-template-delete]");
     if (processTemplateDelete) {
       const name = processTemplateDelete.dataset.processTemplateName || "该流程模板";
-      if (!window.confirm(`确定停用“${name}”吗？已经生成的个人流程会继续保留。`)) return;
+      if (!await confirmAction(processTemplateDelete, {
+        title: "停用流程模板？", detail: `停用「${name}」后，已生成的个人流程会保留。`,
+        action: "停用模板",
+      })) return;
       api(`/api/process-templates/${processTemplateDelete.dataset.processTemplateDelete}`, { method: "DELETE" })
         .then(loadProcesses)
         .then(() => toast("流程模板已停用"))
@@ -7065,7 +7160,10 @@ function bindEvents() {
     const processInstanceDelete = event.target.closest("[data-process-instance-delete]");
     if (processInstanceDelete) {
       const name = processInstanceDelete.dataset.processInstanceName || "该流程";
-      if (!window.confirm(`确定取消“${name}”吗？取消后将从流程列表隐藏。`)) return;
+      if (!await confirmAction(processInstanceDelete, {
+        title: "取消个人流程？", detail: `「${name}」将从流程列表中隐藏。`,
+        action: "取消流程",
+      })) return;
       api(`/api/process-instances/${processInstanceDelete.dataset.processInstanceDelete}`, { method: "DELETE" })
         .then(loadProcesses)
         .then(() => toast("流程已取消"))
@@ -7083,7 +7181,10 @@ function bindEvents() {
     }
     const orgDelete = event.target.closest(".org-unit-delete-btn");
     if (orgDelete) {
-      if (!window.confirm(`确定删除团队“${orgDelete.dataset.orgUnitName}”吗？仅无下级且无成员时可以删除。`)) return;
+      if (!await confirmAction(orgDelete, {
+        title: `删除团队「${orgDelete.dataset.orgUnitName}」？`, detail: "仅当团队没有下级组织和成员时，才能删除。",
+        action: "删除团队", modal: true,
+      })) return;
       api(`/api/org-units/${orgDelete.dataset.orgUnitId}`, { method: "DELETE" })
         .then(() => loadUsers())
         .then(() => toast("团队层级已删除"))
@@ -7152,7 +7253,10 @@ function bindEvents() {
     }
     const forumDeletePost = event.target.closest(".forum-delete-post");
     if (forumDeletePost) {
-      if (!window.confirm(`确定删除“${forumDeletePost.dataset.postTitle || "该讨论"}”吗？主题和回复将从讨论区隐藏，可由管理员在回收站恢复。`)) return;
+      if (!await confirmAction(forumDeletePost, {
+        title: "删除讨论？", detail: `「${forumDeletePost.dataset.postTitle || "该讨论"}」及全部回复将隐藏，管理员可从回收站恢复。`,
+        action: "删除讨论",
+      })) return;
       api(`/api/team-posts/${forumDeletePost.dataset.postId}`, { method: "DELETE" })
         .then((data) => {
           closeForumDetailModal();
@@ -7241,7 +7345,10 @@ function bindEvents() {
       } else {
         return toast("请选择批量操作");
       }
-      if (!window.confirm(confirmMessage)) return;
+      if (!await confirmAction($("#userBulkExecuteBtn"), {
+        title: action === "delete" ? "批量删除账号？" : "确认批量修改账号？", detail: confirmMessage,
+        action: action === "delete" ? "批量删除" : "应用更改", modal: true, danger: action === "delete",
+      })) return;
       const button = $("#userBulkExecuteBtn");
       if (button) button.disabled = true;
       request()
@@ -7274,7 +7381,10 @@ function bindEvents() {
     const sessionRevoke = event.target.closest(".session-revoke-btn");
     if (sessionRevoke) {
       const current = sessionRevoke.closest(".session-row")?.classList.contains("current");
-      if (!window.confirm(current ? "确定退出当前设备吗？" : "确定撤销这个登录设备吗？")) return;
+      if (!await confirmAction(sessionRevoke, {
+        title: current ? "退出当前设备？" : "撤销登录设备？", detail: "该设备需要重新登录才能继续使用。",
+        action: current ? "退出登录" : "撤销设备",
+      })) return;
       api(`/api/sessions/${sessionRevoke.dataset.sessionId}`, { method: "DELETE" })
         .then((data) => {
           if (data.current_revoked) {
@@ -7329,30 +7439,17 @@ function bindEvents() {
     }
     const backupVerify = event.target.closest(".backup-verify-btn");
     if (backupVerify) {
-      api("/api/backups/verify", {
-        method: "POST",
-        body: JSON.stringify({ filename: backupVerify.dataset.backupFile }),
-      })
-        .then((data) => {
-          state.backups = data.backups || state.backups;
-          renderBackups();
-          toast(data.message || "备份校验完成");
-        })
-        .catch((error) => toast(error.message));
+      await runBackupAction("/verify", backupVerify.dataset.backupFile);
       return;
     }
     const backupRestore = event.target.closest(".backup-restore-btn");
     if (backupRestore) {
       const filename = backupRestore.dataset.backupFile || "";
-      if (!window.confirm(`确定恢复到备份「${filename}」吗？系统会先备份当前数据，再覆盖数据库。恢复后所有人都需要重新登录。`)) return;
-      api("/api/backups/restore", {
-        method: "POST",
-        body: JSON.stringify({ filename }),
-      })
-        .then(() => {
-          window.location.reload();
-        })
-        .catch((error) => toast(error.message));
+      if (!await confirmAction(backupRestore, {
+        title: "恢复整个数据库？", detail: `恢复文件：${filename}\n系统会先备份当前数据，再覆盖数据库。恢复后所有人都需要重新登录。`,
+        action: "覆盖并恢复", modal: true,
+      })) return;
+      await runBackupAction("/restore", filename);
       return;
     }
     const recycleRestore = event.target.closest(".recycle-restore-btn");
@@ -7369,7 +7466,10 @@ function bindEvents() {
     }
     const recyclePurge = event.target.closest(".recycle-purge-btn");
     if (recyclePurge) {
-      if (!window.confirm(`确定彻底删除「${recyclePurge.dataset.recycleTitle || "该内容"}」吗？此操作无法恢复。`)) return;
+      if (!await confirmAction(recyclePurge, {
+        title: "永久删除回收站内容？", detail: `「${recyclePurge.dataset.recycleTitle || "该内容"}」将被彻底删除，此操作无法撤销。`,
+        action: "永久删除", modal: true,
+      })) return;
       api(`/api/recycle-bin/${recyclePurge.dataset.recycleId}`, { method: "DELETE" })
         .then((data) => {
           state.recycleBin = data.items || [];
@@ -7456,16 +7556,6 @@ function bindEvents() {
       closeLinkEditModal();
       return;
     }
-    if (event.target.closest("[data-link-delete-close]") || event.target === $("#linkDeleteModal")) {
-      closeLinkDeleteModal();
-      return;
-    }
-    if (event.target.closest("[data-link-delete-confirm]")) {
-      if (pendingLinkDeleteId) {
-        deleteLink(pendingLinkDeleteId).catch((error) => toast(error.message));
-      }
-      return;
-    }
     const linkMenuToggle = event.target.closest("[data-link-menu-toggle]");
     if (linkMenuToggle) {
       toggleLinkActionMenu(linkMenuToggle);
@@ -7478,7 +7568,13 @@ function bindEvents() {
     }
     const linkDeleteButton = event.target.closest(".link-delete-btn");
     if (linkDeleteButton) {
-      openLinkDeleteModal(linkDeleteButton.dataset.linkId);
+      const link = state.links.find(item => Number(item.id) === Number(linkDeleteButton.dataset.linkId));
+      if (!link || !canOperate("links", "delete")) return;
+      if (!await confirmAction(linkDeleteButton, {
+        title: "删除常用链接？", detail: `「${link.title}」将移至回收站，可恢复。`, action: "移至回收站",
+      })) return;
+      closeLinkActionMenus();
+      deleteLink(link.id).catch(error => toast(error.message));
       return;
     }
     const meetingMinuteButton = event.target.closest(".meeting-minute-btn");
@@ -7493,21 +7589,39 @@ function bindEvents() {
     }
     const meetingCarry = event.target.closest(".meeting-carry-btn");
     if (meetingCarry) {
-      if (!window.confirm("将该议题顺延到下一场会议吗？当前会议记录会保留。")) return;
+      if (!await confirmAction(meetingCarry, {
+        title: "顺延到下一场会议？", detail: "本场会议仍保留该议题的记录。",
+        action: "顺延议题", danger: false,
+      })) return;
       api(`/api/meeting-items/${meetingCarry.dataset.itemId}/carry-forward`, { method: "POST" })
         .then((data) => { state.meetings = data.meetings || state.meetings; return loadMeetings(); })
         .then(() => toast("议题已顺延到下一场会议"))
         .catch((error) => toast(error.message));
       return;
     }
-    const meetingStatus = event.target.closest(".meeting-flow-step[data-meeting-status]");
-    if (meetingStatus && !meetingStatus.disabled) {
-      updateMeetingStatus(meetingStatus.dataset.meetingId, meetingStatus.dataset.meetingStatus).catch((error) => toast(error.message));
+    const switchTeam = event.target.closest("[data-meeting-team]");
+    if (switchTeam) {
+      switchTeam.disabled = true;
+      try {
+        await selectOrganizationPath(switchTeam.dataset.meetingTeam);
+      } catch (error) {
+        toast(error.message);
+      } finally {
+        switchTeam.disabled = false;
+      }
+      return;
+    }
+    const meetingStatus = event.target.closest("button[data-meeting-status][data-meeting-id]");
+    if (meetingStatus && !meetingStatus.disabled && meetingStatus.getAttribute("aria-pressed") !== "true") {
+      updateMeetingStatus(meetingStatus, meetingStatus.dataset.meetingId, meetingStatus.dataset.meetingStatus).catch((error) => toast(error.message));
       return;
     }
     const meetingCopyAgenda = event.target.closest(".meeting-copy-agenda-btn");
     if (meetingCopyAgenda) {
-      if (!window.confirm("沿用最近一场同名会议的议题和会前准备信息吗？重复标题会自动跳过。")) return;
+      if (!await confirmAction(meetingCopyAgenda, {
+        title: "沿用上次会议议题？", detail: "将复制最近一场同名会议的议题和会前准备，跳过重复标题。",
+        action: "沿用议题", danger: false,
+      })) return;
       api(`/api/meetings/${meetingCopyAgenda.dataset.meetingId}/copy-agenda`, { method: "POST" })
         .then((data) => { state.meetings = data.meetings || state.meetings; return loadMeetings(); })
         .then(() => toast("已沿用上场会议议题"))
@@ -7516,7 +7630,10 @@ function bindEvents() {
     }
     const meetingItemDelete = event.target.closest(".meeting-item-delete-btn");
     if (meetingItemDelete) {
-      if (!window.confirm(`确定删除议题「${meetingItemDelete.dataset.itemTitle || "该议题"}」吗？删除后可在回收站恢复。`)) return;
+      if (!await confirmAction(meetingItemDelete, {
+        title: "删除会议议题？", detail: `「${meetingItemDelete.dataset.itemTitle || "该议题"}」将移至回收站，可恢复。`,
+        action: "移至回收站",
+      })) return;
       api(`/api/meeting-items/${meetingItemDelete.dataset.itemId}`, { method: "DELETE" })
         .then((data) => {
           state.meetings = data.meetings || state.meetings;
@@ -7615,7 +7732,10 @@ function bindEvents() {
         toast("历史日期只读，不能删除");
         return;
       }
-      if (!window.confirm("确定删除这条早例会事项吗？")) return;
+      if (!await confirmAction(morningDelete, {
+        title: "删除早例会事项？", detail: "这条事项将从当天的早例会列表中移除。",
+        action: "删除事项",
+      })) return;
       api(`/api/morning-items/${morningDelete.dataset.itemId}`, {
         method: "DELETE",
         body: JSON.stringify({ expected_version: Number(morningDelete.dataset.itemVersion || 1) }),
@@ -7634,18 +7754,20 @@ function bindEvents() {
     }
     const thankEdit = event.target.closest(".thank-edit-btn");
     if (thankEdit) {
-      const evidence = window.prompt("修改感谢事实依据", thankEdit.dataset.evidence || "");
-      if (evidence === null) return;
-      api(`/api/thank-you/${thankEdit.dataset.voteId}`, { method: "PATCH", body: JSON.stringify({ evidence }) })
-        .then(loadThanks)
-        .then(() => toast("感谢记录已更新"))
-        .catch((error) => toast(error.message));
+      editEvidence(thankEdit, async evidence => {
+        await api(`/api/thank-you/${thankEdit.dataset.voteId}`, { method: "PATCH", body: JSON.stringify({ evidence }) });
+        toast("感谢记录已更新");
+        loadThanks().catch(error => toast(error.message));
+      });
       return;
     }
     const thankDelete = event.target.closest(".thank-delete-btn");
     if (thankDelete) {
       const title = thankDelete.dataset.voteTitle || "这条感谢记录";
-      if (!window.confirm(`确定删除 ${title} 吗？`)) return;
+      if (!await confirmAction(thankDelete, {
+        title: "删除感谢记录？", detail: `「${title}」将从感谢列表中移除。`,
+        action: "删除记录",
+      })) return;
       api(`/api/thank-you/${thankDelete.dataset.voteId}`, { method: "DELETE" })
         .then(loadThanks)
         .then(() => toast("感谢记录已删除"))
@@ -7676,7 +7798,10 @@ function bindEvents() {
     }
     const chatReplyDelete = event.target.closest(".chat-reply-delete");
     if (chatReplyDelete) {
-      if (!window.confirm("确定删除这条回复吗？其下的楼中回复也会一起删除。")) return;
+      if (!await confirmAction(chatReplyDelete, {
+        title: "删除这条回复？", detail: "这条回复下的所有跟帖也将一起删除。",
+        action: "删除回复",
+      })) return;
       api(`/api/team-replies/${chatReplyDelete.dataset.replyId}`, { method: "DELETE" })
         .then((data) => renderTeamChat(data.posts, true))
         .then(() => toast("回复已删除"))
@@ -7687,7 +7812,10 @@ function bindEvents() {
     const userTypeDelete = event.target.closest(".user-type-delete-btn[data-type-key]");
     if (userTypeDelete) {
       const name = userTypeDelete.dataset.typeName || "该用户类型";
-      if (!window.confirm(`确定删除“${name}”吗？删除后不能再分配给新用户。`)) return;
+      if (!await confirmAction(userTypeDelete, {
+        title: "删除用户类型？", detail: `「${name}」将无法再分配给新用户。`,
+        action: "删除类型",
+      })) return;
       api(`/api/user-types/${userTypeDelete.dataset.typeKey}`, { method: "DELETE" })
         .then(loadUsers)
         .then(() => toast("用户类型已删除"))
@@ -7696,7 +7824,10 @@ function bindEvents() {
     }
     if (deleteButton) {
       const name = deleteButton.dataset.userName || "该用户";
-      if (!window.confirm(`确定删除 ${name} 吗？历史记录会保留，但该账号将无法登录。`)) return;
+      if (!await confirmAction(deleteButton, {
+        title: `删除账号「${name}」？`, detail: "该账号将无法登录。历史记录会保留，管理员可从回收站恢复账号。",
+        action: "删除账号", modal: true,
+      })) return;
       api(`/api/users/${deleteButton.dataset.userId}`, { method: "DELETE" })
         .then(refreshAll)
         .then(() => toast("用户已删除"))
@@ -7705,7 +7836,10 @@ function bindEvents() {
     }
     const presetDelete = event.target.closest(".preset-delete-btn");
     if (presetDelete) {
-      if (!window.confirm("确定删除这个预设议题吗？已生成到会议里的历史议题会保留。")) return;
+      if (!await confirmAction(presetDelete, {
+        title: "删除预设议题？", detail: "已加入会议的历史议题会保留。",
+        action: "删除预设",
+      })) return;
       api(`/api/meeting-topic-options/${presetDelete.dataset.optionId}`, { method: "DELETE" })
         .then(refreshAll)
         .then(() => toast("预设议题已删除"))
@@ -7715,7 +7849,10 @@ function bindEvents() {
     const topicTypeDelete = event.target.closest(".topic-type-delete-btn");
     if (topicTypeDelete) {
       const name = topicTypeDelete.dataset.topicTypeName || "该议题类型";
-      if (!window.confirm(`确定删除 ${name} 吗？该类型下的预设议题会一并停用，历史会议记录会保留。`)) return;
+      if (!await confirmAction(topicTypeDelete, {
+        title: `删除议题类型「${name}」？`, detail: "该类型下的预设议题将一并停用，历史会议记录会保留。",
+        action: "删除类型", modal: true,
+      })) return;
       api(`/api/meeting-topic-types/${topicTypeDelete.dataset.topicTypeId}`, { method: "DELETE" })
         .then(refreshAll)
         .then(() => toast("议题类型已删除"))
@@ -7753,7 +7890,10 @@ function bindEvents() {
     if (machineDelete) {
       event.stopPropagation();
       const name = machineDelete.dataset.machineName || "该机台";
-      if (!window.confirm(`确定删除「${name}」吗？该机台下的排班也会一起删除。`)) return;
+      if (!await confirmAction(machineDelete, {
+        title: `删除机台「${name}」？`, detail: "该机台下的所有排班也会一起删除。",
+        action: "删除机台", modal: true,
+      })) return;
       api(`/api/machines/${machineDelete.dataset.machineId}`, { method: "DELETE" })
         .then(refreshAll)
         .then(() => toast("机台已删除"))
@@ -7763,8 +7903,11 @@ function bindEvents() {
     const shiftDelete = event.target.closest(".shift-delete-btn");
     if (shiftDelete) {
       event.stopPropagation();
+      if (!await confirmAction(shiftDelete, {
+        title: "删除这条排班？", detail: "所选班次将从机台日历中移除。",
+        action: "删除排班",
+      })) return;
       closeShiftPopover();
-      if (!window.confirm("确定删除这条排班吗？")) return;
       api(`/api/shifts/${shiftDelete.dataset.shiftId}`, { method: "DELETE" })
         .then(loadShifts)
         .then(() => toast("排班已删除"))
@@ -7941,7 +8084,7 @@ function bindEvents() {
       }
       fileToDataUrl(file)
         .then((src) => setMemberAvatarPreview(src, member?.name || "?"))
-        .catch((error) => toast(error.message));
+        .catch((error) => reportFormError($("#memberEditForm"), error));
     }
     if (event.target.matches('.thank-recipient-picker input[name="receiver_ids"]')) {
       updateThankRecipientPicker(event.target.closest(".thank-recipient-picker"));
@@ -8084,8 +8227,15 @@ function bindEvents() {
         await submitAvatarForm(avatarForm);
       }
       if (profileForm) {
-        await submitProfileForm(profileForm);
-        closeMemberEditModal();
+        const save = profileForm.querySelector('button[type="submit"]');
+        if (save.disabled) return;
+        save.disabled = true;
+        try {
+          await submitProfileForm(profileForm);
+          closeMemberEditModal();
+        } finally {
+          save.disabled = false;
+        }
       }
       if (topicForm) {
         await api(`/api/meetings/${topicForm.dataset.meetingId}/items`, { method: "POST", body: JSON.stringify(formData(topicForm)) });
@@ -8113,8 +8263,7 @@ function bindEvents() {
       await refreshAll();
       toast("已更新");
     } catch (error) {
-      toast(error.message);
-      if (error.status === 409) refreshPageData(state.currentPage).catch(() => {});
+      reportFormError(event.target, error);
     }
   });
 }

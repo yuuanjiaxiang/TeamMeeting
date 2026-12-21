@@ -1,4 +1,4 @@
-import { meetingParticipants } from "./meeting-participants.js";
+import { isLocalMeeting, meetingParticipants } from "./meeting-participants.js";
 import { buildMinutesDocument, meetingOverview, plannedAgendaTime, isSystemThanks } from "./meeting-minutes.js";
 
 export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organizationPath, canOperate, isAdminView,
@@ -49,7 +49,7 @@ export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organ
       return `<button type="button" class="meeting-select-btn mw-meeting-row ${active ? "active" : ""}" data-meeting-id="${meeting.id}" aria-pressed="${active}">
         <span class="mw-list-date">${e(meeting.meeting_date.slice(5).replace("-", "/"))} <span>${e(meeting.start_time || "时间待定")}</span><em class="mw-state ${status[2]}">${status[0]}</em></span>
         <strong>${e(meeting.title)}</strong>
-        <small>${s.total} 个议题 · 纪要 ${s.recorded}/${s.manual}${meeting.inherited ? ` · 上级 ${e(meeting.org_unit_name || "")}` : ""}</small>
+        <small>${s.total} 个议题 · 纪要 ${s.recorded}/${s.manual}${isLocalMeeting(meeting, state.organization) ? "" : ` · ${e(meeting.org_unit_name || "其他团队")}`}</small>
         <span class="mw-list-progress" aria-hidden="true"><i style="width:${s.manual ? s.recorded / s.manual * 100 : 0}%"></i></span>
       </button>`;
     }).join("") || '<p class="mw-empty">当前条件下没有会议</p>';
@@ -104,16 +104,24 @@ export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organ
     const status = statusMeta[normalizeStatus(meeting.status)];
     const locked = meetingIsLocked(meeting) || meeting.inherited;
     const editable = !locked && canOperate("meetings", "create");
+    const local = isLocalMeeting(meeting, state.organization);
+    const owner = state.organization?.accessible?.find(unit => Number(unit.id) === Number(meeting.org_unit_id));
+    const canSign = state.user && state.user.role !== "guest" && state.user.user_type !== "guest" && !locked;
+    const scopeHint = `<div class="mw-team-notice">
+      <span>${meeting.inherited ? "上级安排" : "所属团队"} · ${e(meeting.org_unit_name || "其他团队")}，会议阶段和签到在所属团队管理。</span>
+      ${owner ? `<button class="secondary" type="button" data-meeting-team="${e(owner.path)}">切换到 ${e(owner.name)}</button>` : ""}
+    </div>`;
     target.innerHTML = `<header class="mw-detail-header">
-      <div class="mw-detail-meta"><span>${e(meeting.meeting_date)} ${e(meeting.start_time || "时间待定")}</span><span class="mw-state ${status[2]}">${status[0]}</span>${meeting.inherited ? `<span>上级安排 · ${e(meeting.org_unit_name || "")}</span>` : ""}</div>
+      <div class="mw-detail-meta"><span>${e(meeting.meeting_date)} ${e(meeting.start_time || "时间待定")}</span><span class="mw-state ${status[2]}">${status[0]}</span></div>
       <h2>${e(meeting.title)}</h2>
       ${meeting.summary ? `<p class="mw-meeting-summary">${e(meeting.summary)}</p>` : ""}
       <div class="mw-header-bottom"><span class="mw-muted">召集人 ${e(meeting.creator || "未记录")}</span><div class="mw-header-actions">
         ${editable ? `<button class="secondary meeting-agenda-picker-btn" type="button" data-meeting-id="${meeting.id}">添加预设议题</button><button class="secondary" type="button" data-mw-custom>自定义议题</button>` : ""}
-        <button class="secondary meeting-attendance-btn" type="button" data-meeting-id="${meeting.id}">${state.user && state.user.role !== "guest" && !locked ? "签到" : "查看签到"}</button>
-        ${isAdminView() && !locked ? `<button class="secondary meeting-participants-edit-btn" type="button" data-meeting-id="${meeting.id}">更新参会人</button>` : ""}
+        ${local ? `<button class="secondary meeting-attendance-btn" type="button" data-meeting-id="${meeting.id}">${canSign ? "签到" : "查看签到"}</button>` : ""}
+        ${local && isAdminView() && !locked ? `<button class="secondary meeting-participants-edit-btn" type="button" data-meeting-id="${meeting.id}">更新参会人</button>` : ""}
       </div></div>
-      ${isAdminView() && !meeting.inherited ? `<div class="mw-lifecycle" aria-label="会议阶段">${Object.entries(statusMeta).map(([value, meta]) => `<button type="button" data-meeting-id="${meeting.id}" data-meeting-status="${value}" aria-pressed="${normalizeStatus(meeting.status) === value}">${meta[0]}</button>`).join("")}${!locked ? `<button type="button" class="meeting-copy-agenda-btn" data-meeting-id="${meeting.id}">沿用上场议题</button>` : ""}</div>` : ""}
+      ${!local && panel !== "attendance" ? scopeHint : ""}
+      ${local && isAdminView() ? `<div class="mw-lifecycle" aria-label="会议阶段">${Object.entries(statusMeta).map(([value, meta]) => `<button type="button" data-meeting-id="${meeting.id}" data-meeting-status="${value}" aria-pressed="${normalizeStatus(meeting.status) === value}">${meta[0]}</button>`).join("")}${!locked ? `<button type="button" class="meeting-copy-agenda-btn" data-meeting-id="${meeting.id}">沿用上场议题</button>` : ""}</div>` : ""}
     </header>
     <div class="mw-overview"><span><strong>${s.total}</strong> 议题</span><span><strong>${s.duration}</strong> 预计分钟</span><span><strong>${s.recorded}/${s.manual}</strong> 纪要已记录</span><span class="${s.unassigned ? "mw-warning" : ""}"><strong>${s.unassigned}</strong> 待分配负责人</span></div>
     <div class="mw-tabs" role="tablist" aria-label="会议内容">${[["agenda", "议程"], ["minutes", "会议纪要"], ["attendance", "参会情况"]].map(([value, label]) => `<button type="button" role="tab" id="mw-tab-${value}" data-mw-tab="${value}" aria-controls="mw-panel" aria-selected="${panel === value}" tabindex="${panel === value ? 0 : -1}">${label}</button>`).join("")}</div>
@@ -125,7 +133,8 @@ export function createMeetingWorkspace({ state, api, escapeHtml: e, toast, organ
       <select id="mwDownloadFormat" aria-label="纪要下载格式"><option value="html">HTML 文档</option><option value="md">Markdown</option></select><button class="secondary" type="button" data-mw-export="download" disabled>下载</button>
       <button type="button" data-mw-export="email" disabled>生成邮件</button></div></div>
       <p id="mwDocumentState" role="status"></p><div id="mwDocumentPreview" class="mw-document-paper"></div>` : ""}
-    ${panel === "attendance" ? `<section class="mw-attendance">${renderAttendanceSummary(meeting)}<div class="mw-attendance-people">${meetingParticipants(meeting, state.meetingUsers).map((user) => {
+    ${panel === "attendance" && !local ? scopeHint : ""}
+    ${panel === "attendance" && local ? `<section class="mw-attendance">${renderAttendanceSummary(meeting)}<div class="mw-attendance-people">${meetingParticipants(meeting, state.meetingUsers).map((user) => {
       const record = (meeting.attendance || []).find((row) => Number(row.user_id) === Number(user.id));
       return `<div><span>${e(user.display_name)}</span><span class="mw-attendance-state ${record?.status || ""}">${({ present: "出席", late: "迟到", leave: "请假", absent: "缺席" })[record?.status] || "未签到"}</span></div>`;
     }).join("") || '<p class="mw-empty">当前团队暂无参会成员</p>'}</div><details class="mw-month-attendance"><summary>本月参会统计</summary>${renderAttendanceDashboard(state.meetings)}</details></section>` : ""}

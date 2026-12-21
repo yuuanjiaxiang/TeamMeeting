@@ -242,6 +242,8 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | POST | `/api/backups/verify` | 校验备份完整性 |
 | POST | `/api/backups/restore` | 恢复指定备份，仅根管理员 |
 
+`GET /api/me` 的 `permissions.canDownloadBackups` 和 `permissions.canRestoreBackups` 分别控制下载、整库恢复入口。两项都要求根管理员身份，服务端在操作时重新校验。普通管理员仍可查看、创建和校验备份。
+
 ## 10. 扩展 API 的检查项
 
 新增接口时同时确认：
@@ -257,7 +259,7 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 ### 创建会议的参会人
 
-`POST /api/meetings` 可传 `participant_user_ids`（非空正整数数组）。服务端去重并校验所有账号处于启用状态且直属当前选中组织，拒绝空名单、无效 ID、其他团队或下级团队账号。响应中的每场会议包含 `participant_user_ids`；省略参数的历史/批量调用返回 `null`，沿用当前团队签到口径。`POST /api/meetings/{id}/attendance` 拒绝指定名单外的账号，创建操作仍受 `meetings.create` 控制，签到仍为管理员操作。
+`POST /api/meetings` 可传 `participant_user_ids`（非空正整数数组）。服务端去重并校验所有账号处于启用状态且直属当前选中组织，拒绝空名单、无效 ID、其他团队或下级团队账号。响应中的每场会议包含 `participant_user_ids`；省略参数的历史/批量调用返回 `null`，沿用当前团队签到口径。`POST /api/meetings/{id}/attendance` 拒绝指定名单外的账号，创建操作仍受 `meetings.create` 控制，普通成员也可为本团队受邀人代签到，乐捐相关字段限管理员修改。
 
 ### Thank You TOP3 内容分析
 

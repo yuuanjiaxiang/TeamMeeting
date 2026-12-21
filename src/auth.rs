@@ -305,7 +305,7 @@ pub fn identity(db: &Connection, user: &Value, c: &Call) -> Result<Value> {
         .filter(|&k| ops[k]["view"] == true)
         .collect();
     modules.sort_unstable();
-    let permissions = json!({"isAdmin":admin,"canGrantTeamMaps":root,"userType":kind,"modules":modules,"operations":ops,
+    let permissions = json!({"isAdmin":admin,"canGrantTeamMaps":root,"canRestoreBackups":root,"canDownloadBackups":root,"userType":kind,"modules":modules,"operations":ops,
         "canManageUsers":admin,"canPublishRules":admin,"canRecordScores":admin,"canManageLinks":admin,"canManageSchedule":admin,
         "canManageMembers":admin,"canManageMeetingTopics":admin,"canManageAttendance":admin,"canManageSystem":admin,
         "canCreateMeeting":ops["meetings"]["create"]==true,"canPostThankYou":ops["thanks"]["create"]==true});

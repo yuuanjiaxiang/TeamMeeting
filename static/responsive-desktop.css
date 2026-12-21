@@ -45,17 +45,10 @@ body[data-theme] #memberList.member-layout {
   align-items:stretch;
 }
 body[data-theme] #memberList .avatar { width:48px; height:48px; font-size:19px; }
-body[data-theme] #memberList .member-brief { margin-top:8px; gap:6px; }
-body[data-theme] #memberList .member-brief p { line-height:1.55; }
-
 body[data-theme] #memberList .member-card { min-width:0; }
 body[data-theme] #memberList .member-profile { min-width:0; padding:14px; }
 body[data-theme] #memberList .member-head > div { min-width:0; }
-body[data-theme] #memberList .member-head h3 { display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; }
-/* Leave the top-right corner clear for drag, up and down actions. */
-body[data-theme] #memberList .member-order-actions + .member-head h3 { padding-right:96px; }
-body[data-theme] #memberList .member-profile h3,
-body[data-theme] #memberList .member-brief p { overflow-wrap:anywhere; }
+body[data-theme] #memberList .member-head h3 { overflow-wrap:anywhere; }
 body[data-theme] #memberList .member-account { margin-left:0; max-width:100%; }
 
 /* Shared page sizing: browser zoom changes CSS viewport, so layouts reflow naturally. */
@@ -113,8 +106,6 @@ body[data-theme] .meeting-participant-list input { width:18px; min-height:18px; 
 /* Align peer surfaces and action rows without clipping variable-length content. */
 body[data-theme] :is(.member-layout,.settings-grid,.metrics,.split,.rule-columns,.moment-card-grid) { align-items:stretch; }
 body[data-theme] #memberList .member-card.profile-only .member-profile { display:flex; flex-direction:column; height:100%; }
-body[data-theme] #memberList .member-edit-btn { margin-top:auto; }
-body[data-theme] #memberList .member-persona { margin-bottom:14px; }
 body[data-theme] :is(.toolbar,.meeting-participant-tools) :is(input:not([type="checkbox"]),select,button) { min-height:40px; }
 body[data-theme] .setting-field { display:flex; flex-direction:column; }
 body[data-theme] .setting-field > :is(input,select) { min-height:40px; }

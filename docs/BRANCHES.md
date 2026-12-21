@@ -5,6 +5,7 @@
 | 分支 | 内容 | 使用场景 |
 | --- | --- | --- |
 | `main` | 白板协作桌面端，包括团队协作、组织权限、SSO、[四张地图](TEAM_MAPS.md)及[版本管理](RELEASES.md) | 正式维护及常规部署 |
+| `codex/rust-ui` | [Rust 服务](RUST.md)、成员搜索与编辑抽屉、分级确认、备份状态 | 独立验证 Linux 服务与桌面交互 |
 | `feat/four-maps` | 四张地图早期试用版 | 历史对照；统一授权以主干为准 |
 | `codex/version-management` | 白板桌面端、四张地图统一授权与版本管理 | 已整合至主干，保留分支供对照 |
 | `codex/ai-audit-dashboard` | 完整团队管理基础，加 AI 工程看板、DSH 只读采集插件、出口趋势、改进建议、A/B 对照与接入包 | AI 功能继续开发及隔离试用 |

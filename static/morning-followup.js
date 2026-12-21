@@ -1,3 +1,4 @@
+import { confirmAction } from "./ui.js";
 const $ = (selector, root = document) => root.querySelector(selector);
 const statusNames = { todo: "待处理", doing: "进行中", risk: "有风险", done: "已完成" };
 const priorityNames = { high: "高", normal: "中", low: "低" };
@@ -225,9 +226,11 @@ export function createMorningFollowup({ state, api, escapeHtml, toast, render, o
       }
       render();
     });
-    document.addEventListener("click", (event) => {
+    document.addEventListener("click", async (event) => {
       const button = event.target.closest("[data-drop-morning-draft]");
-      if (!button || !window.confirm("放弃这条事项的未保存更改，显示服务器最新内容？")) return;
+      if (!button || !await confirmAction(button, {
+        title: "放弃未保存的更改？", detail: "这条事项将重新显示服务器上的最新内容。", action: "放弃更改",
+      })) return;
       dropDraft(button.dataset.dropMorningDraft);
       render();
     });

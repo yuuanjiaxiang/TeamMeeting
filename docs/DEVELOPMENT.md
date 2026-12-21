@@ -57,6 +57,8 @@ TeamMeeting/
 │  ├─ index.html                # 页面骨架、表单、弹窗
 │  ├─ app.js                    # 前端状态、渲染、接口调用、交互绑定
 │  ├─ style.css                 # 基础样式、主题和响应式规则
+│  ├─ ui.js / ui.css            # 确认、悬浮说明、表单报错和桌面布局
+│  ├─ member-directory.js       # 仅筛选当前团队有权查看的名单
 │  ├─ morning-followup.js       # 早例会筛选、草稿、进展汇总交互
 │  ├─ morning-followup.css      # 跟进面板、汇总弹窗和导航避让样式
 │  └─ vendor/                   # 本地化第三方静态资源
@@ -129,6 +131,21 @@ TeamMeeting/
 - 表格或日历在窄屏提供滚动，不允许内容遮挡。
 
 主界面固定使用 `body[data-theme="miro"]`，不再读取本地主题偏好。正文 14px、页面标题 26px、面板标题 18px；控件继承正文字号，小标签与辅助文字单独设定。侧栏导航纵向滚动，账户操作常驻。
+
+### 交互与桌面回归
+
+遵循 [README 中的交互原则](../README.md)。短操作成功后调用 `toast`。表单提交失败用 `showFormError` 在原表单显示原因，保留输入。补充说明使用 `data-tip`，图标按钮另写可读名称。局部确认调用 `await confirmAction(trigger, { title, detail, action })`。整库恢复等影响范围大的操作加 `modal: true`。从已有对话框发起的局部操作在按钮旁确认，按 Esc 优先关闭本次确认。
+
+成员页在 1920×1080、浏览器 100% 缩放下每行六人。搜索按空格拆分关键词，全部匹配才显示。搜索结果不允许拖动或按键排序，清空筛选后恢复。编辑抽屉保留名单位置。跨团队会议的阶段、参会名单及签到在所属团队内操作，提供切换到有访问权限的所属团队的入口。
+
+安装 Playwright 及 Chromium 后可运行下面的独立测试。脚本使用临时数据库和随机本机端口。支持用 `CHROMIUM_PATH` 指向已有 Chromium。
+
+```bash
+cargo build --locked
+node scripts/member_directory_test.mjs
+node scripts/meeting_participants_test.mjs
+python3 scripts/desktop_ui_smoke_test.py
+```
 
 ## 5. 后端开发约定
 

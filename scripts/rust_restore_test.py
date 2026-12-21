@@ -44,6 +44,10 @@ def run(python=False):
             base = f"http://127.0.0.1:{server.server_port}"
             admin = login(base, "admin", "admin123")
             user = login(base, "user", "user123")
+            for session, allowed in [(admin, True), (user, False)]:
+                rights = request_json(session, base + "/api/me")["permissions"]
+                assert rights["canRestoreBackups"] is allowed
+                assert rights["canDownloadBackups"] is allowed
             url = base + "/api/backups"
             request_json(build_opener(), url, expected=401)
             request_json(user, url + "/restore", "POST", {"filename":old.name},403)
