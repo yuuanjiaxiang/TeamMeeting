@@ -1,11 +1,11 @@
 ---
 name: team-loop-maintainer
-description: Maintain, extend, debug, test, document, and deploy the Team Loop Python/SQLite/vanilla-JavaScript application. Use for Team Loop feature work, UI fixes, permission changes, API or schema changes, backup/recovery work, Windows deployment, gray releases, production promotion, and repository documentation.
+description: Maintain, extend, debug, test, document, and deploy the Team Loop Rust/Python/SQLite/vanilla-JavaScript application. Use for Team Loop feature work, UI fixes, permission changes, API or schema changes, backup/recovery work, Windows deployment, gray releases, production promotion, and repository documentation.
 ---
 
 # Team Loop Maintainer
 
-Work from the repository root. Preserve the dependency-free Python standard-library backend, vanilla frontend, SQLite data model, Linux background deployment flow and Windows compatibility, and existing Chinese product language unless the user explicitly approves an architectural change.
+Work from the repository root. Preserve the Rust HTTP service and Python compatibility modules, vanilla frontend, SQLite data model, Linux background deployment flow and Windows compatibility, and existing Chinese product language unless the user explicitly approves an architectural change.
 
 ## Branch boundary
 
@@ -35,12 +35,13 @@ Use these references conditionally:
 
 ### Product and UI
 
-- Feedback is a global authenticated utility, not an organization business module. Keep its routes and UI isolated in `handlers/feedback.py` and `static/feedback.js`; reads must remain author-only unless a separately permissioned triage interface is implemented. Read `docs/FEEDBACK.md` and run `scripts/feedback_smoke_test.py` when changing it. Preserve viewport-fit gallery previews and top-layer error messages from `static/interaction-fixes.css`.
+- Feedback is a global authenticated utility, not an organization business module. Keep its routes and UI isolated in `src/api.rs`, the compatibility handler and `static/feedback.js`; reads must remain author-only unless a separately permissioned triage interface is implemented. Read `docs/FEEDBACK.md` and run `scripts/feedback_smoke_test.py` when changing it. Preserve viewport-fit gallery previews and top-layer error messages from `static/interaction-fixes.css`.
 
 - Target desktop only. Verify eight member columns at 2560x1440 and six at 1920x1080, with equal heights and aligned actions at 100% zoom. Reflow down to a 1024px window (1000px layout minimum plus scrollbar) without global zoom or clipping.
 
 - Keep operational pages compact, scannable, and task-focused.
-- Prefer modal editing for long forms, details, and destructive confirmation.
+- Follow the [project UI principles](../../README.md#项目基本原则) when designing or reviewing interactions. Use Tooltip for optional explanations, Toast for brief results, Alert for persistent notices or errors, Modal for a required decision, and Popconfirm for a lightweight confirmation beside its trigger.
+- Use a dialog for a short, self-contained task, a drawer when users need to compare with the original view, and a dedicated page for a complex independent workflow. Check that essential information stays visible, feedback is not duplicated, and confirmations explain the consequences and offer cancellation.
 - Use event delegation for dynamically rendered controls.
 - Escape every user-controlled value before injecting HTML.
 - Preserve independent scrolling for long lists and stable calendar/table dimensions.
@@ -48,7 +49,7 @@ Use these references conditionally:
 - Keep the sidebar organization switcher hierarchical and collapsible; expand only the selected path by default, keep deep trees internally scrollable, and verify wide and narrow desktop layouts.
 - Use only the whiteboard style (static `data-theme="miro"`). Keep body text at 14px, page headings at 26px and panel headings at 18px. Do not add theme switching or phone-only controls.
 - Make each page reload its latest data when opened.
-- Calendar batch selection belongs to `static/meeting-calendar-planner.js`; clear it on identity/organization changes and retain dates across month changes. Keep batch agenda writes in `handlers/meeting_batch.py`, atomic and exact-team scoped, and run `scripts/meeting_batch_smoke_test.py`. Desktop adaptations belong to `static/responsive-desktop.css`; use CSS viewport widths rather than screen resolution or global zoom, and keep category colors stable with readable text labels.
+- Calendar batch selection belongs to `static/meeting-calendar-planner.js`; clear it on identity/organization changes and retain dates across month changes. Keep batch agenda writes in `src/meetings.rs` and the compatibility handler, atomic and exact-team scoped, and run `scripts/meeting_batch_smoke_test.py`. Desktop adaptations belong to `static/responsive-desktop.css`; use CSS viewport widths rather than screen resolution or global zoom, and keep category colors stable with readable text labels.
 
 ### Permissions
 
@@ -69,10 +70,11 @@ Use these references conditionally:
 - Read `docs/PERFORMANCE.md` for page loading and performance contracts. Register page loaders in `static/page-registry.js`; keep new business UI/handlers in domain-owned files. Do not restore all-module refreshes or per-day month requests. Run `scripts/performance_ui_test.mjs` and `scripts/performance_smoke_test.py` after scheduling, pagination, static caching, or concurrency changes. Preserve uncached permissioned business reads and never automatically retry writes.
 
 - Use parameterized SQL and one transaction for multi-step writes.
-- Record significant writes with `write_audit()`.
+- Record significant writes with `ctx.audit().log(...)` or `write_audit()`.
 - Prefer soft deletion and recycle-bin integration for business history.
 - Add schema changes through idempotent `CREATE TABLE IF NOT EXISTS`, `ensure_column()`, and conditional updates in `init_db()`.
-- Keep `server.py` as a compatibility entry point. Put configuration in `team_loop/config.py`, migrations in `team_loop/database.py`, shared helpers in `team_loop/common.py`, and business methods in the matching Handler Mixin.
+- See `docs/RUST.md` for the current migration boundary. Register Rust handlers in `src/api.rs` and keep business code in domain modules. Preserve `server.py` for older schema upgrades and Python deployments.
+- Regenerate the Rust baseline and column manifest with `python scripts/export_rust_schema.py` after schema changes. Test new and upgraded databases using the real Rust listener.
 - Preserve WAL, per-request connections, busy timeout, bounded HTTP workers, and the one-minute session-touch throttle when changing concurrency-sensitive code.
 - Preserve the bounded per-origin SSO HTTP pool, same-origin redirect protection, and Discovery cache stampede guard. Run both SSO smoke tests after changing identity-provider networking.
 - Keep completed morning items visible for exactly the next Monday-Friday workday as read-only review rows; do not create another persisted carryover row for completed work.

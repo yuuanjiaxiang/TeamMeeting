@@ -50,10 +50,18 @@ def main():
             query=f'/api/thank-you/insights?from=2026-10-01&to=2026-10-31&receiver_id={others[0]}'
             response=request_json(admin,base+query)
             assert response['reports'][0]['thanks']==4
+            assert response['reports'][0]['words'] == richer['words']
             request_json(admin,base+query.replace(f'receiver_id={others[0]}',f'receiver_id={others[3]}'),expected=404)
             request_json(admin,base+'/api/thank-you/insights?from=bad',expected=400)
             import subprocess
             subprocess.run([sys.executable,str(Path(__file__).parent/'thanks_analysis.py')],check=True)
+            with app.connect() as conn:
+                report = conn.execute("SELECT report_json FROM thank_you_insights WHERE org_unit_id=? AND period_from='2026-10-01' AND period_to='2026-10-31' AND receiver_id=?", (org, others[0])).fetchone()
+                import json
+                generated = json.loads(report[0])
+                assert generated['words'] == richer['words']
+                assert reports(conn, org, '2026-10-01', '2026-10-31')[0]['generated_at'] == generated['generated_at']
+                assert request_json(admin,base+query)['reports'][0]['generated_at'] == generated['generated_at']
             print('Thank You insights: TOP3, scope, evidence keywords, cache invalidation, validation and scheduled run passed')
         finally:
             server.shutdown();server.server_close();thread.join(5)

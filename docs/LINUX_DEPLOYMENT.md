@@ -1,6 +1,8 @@
 # Linux 部署与后台运行（默认）
 
-需要 Linux、Bash 和 Python 3.10+。应用及后台管理只使用 Python 标准库，不需要安装 pip/npm 依赖。将仓库放在固定的本机目录，运行账号需有 `data/` 写入权限。
+需要 Linux、Bash、Rust 1.88+、Cargo、C 编译工具链和 Python 3.10+。Rust 构建会编译随项目依赖提供的 SQLite。服务管理、旧库转换和部分业务功能使用 Python 标准库。无需安装 pip 或 npm 依赖。将仓库放在固定的本机目录，运行账号需有数据目录写入权限。
+
+在仓库根目录运行 `cargo build --release --locked`。首次构建需要下载依赖，已缓存依赖时可加 `--offline`。脚本在可执行文件缺失或源文件更新时自动构建。启动失败会报告原因，避免意外切换运行程序。具体范围见 [Rust 后端](RUST.md)。
 
 ## 日常运行
 
@@ -61,11 +63,11 @@ bash promote_production.sh
 bash rollback_production.sh
 ```
 
-灰度源代码在 `data/deploy/releases/` 的独立快照中，包含 `server.py`、`team_loop/` 和静态资源，不包含运行数据、Git 元数据或 `.env` 文件。SQLite 快照使用在线 Backup API 并校验 `quick_check`。再次执行灰度会替换灰度数据库，灰度写入不会自动写回正式库。
+灰度发布快照位于 `data/deploy/releases/`，包含编译后的 `bin/team-loop`、`server.py`、`team_loop/` 和静态资源，排除 `target/`、运行数据、Git 元数据和 `.env` 文件。SQLite 快照使用在线 Backup API 并校验 `quick_check`。再次执行灰度会替换灰度数据库，灰度写入不会自动写回正式库。
 
-提升会先停止灰度与正式进程，保存正式数据库和旧发布位置，再把灰度数据库与发布快照切换为正式；新正式服务启动失败时自动恢复旧版本。提升前禁止存在 `mock` 预览账号。回滚恢复最近一次提升前的数据库与发布位置。代码已更新的目录若没有历史发布快照，回滚不能恢复该目录被外部修改的源文件，因此正式升级应通过灰度快照提升。
+提升前会检查灰度库中的 MOCK 预览账号。通过检查后，脚本停止灰度和正式进程，保存正式库快照和旧发布路径，再用已验证的发布程序启动并升级现有正式库。灰度验证期间新增的正式数据会保留，灰度测试数据只留在灰度环境。新服务启动失败时自动恢复提升前的快照和旧版本。
 
-脚本不会自动提升或回滚，必须显式执行相应命令。提升时灰度数据库替换正式数据库，因此务必停止业务写入并完成验证。
+`bash rollback_production.sh` 会先创建 `before-rollback-*.db`，再恢复上次提升前的数据库和发布路径。**提升后的新写入会从运行库中撤出**，执行前请协调停写并核对快照。旧发布若指向源码目录，脚本无法恢复已被外部覆盖的源文件。仅切换服务实现时，执行 `TEAM_LOOP_BACKEND=python bash restart_server.sh` 可以保留当前数据库。已指向旧发布快照的环境需通过灰度提升选择新版本。
 
 ## 开机自启与自动重启（systemd）
 
@@ -78,13 +80,15 @@ sudo systemctl status team-loop
 sudo journalctl -u team-loop -f
 ```
 
-systemd 示例运行前台 Python 进程并由 systemd 保持后台运行、处理崩溃自动重启；日常 shell 脚本则管理独立后台进程。systemd 使用固定源码目录，如需用灰度发布快照，请同步调整服务的 `WorkingDirectory` 与 `ExecStart`；不要混用两套提升流程。
+systemd 直接管理 `target/release/team-loop` 并处理崩溃重启。先构建发布版并确保服务账号有执行权限。兼容模块使用 `python3` 或 `TEAM_LOOP_PYTHON`。systemd 使用固定源码目录，如需用灰度发布快照，请同步调整服务的 `WorkingDirectory` 与 `ExecStart`；不要混用两套提升流程。
 
 ## 验证
 
 ```bash
+cargo build --locked
+cargo build --locked --release
 python3 scripts/linux_service_smoke_test.py
-python3 scripts/meeting_participants_smoke_test.py
+python3 scripts/rust_contract_test.py meeting_participants
 node scripts/meeting_participants_test.mjs
 ```
 
@@ -92,7 +96,7 @@ Linux 服务测试只使用临时目录、随机端口及测试账号，覆盖�
 
 ## Thank You 每周内容分析任务
 
-默认每周一北京时间 09:00 更新 TOP3 关键词文字墙。先将 `config/systemd/team-loop-thanks-analysis.service` 和 `team-loop-thanks-analysis.timer` 放入 `/etc/systemd/system/`，按实际项目路径及运行账号调整。任务和 Web 服务必须使用同一个数据目录/数据库，在 `/etc/teamloop.env` 中配置一致的 `TEAM_LOOP_DATA_DIR` / `TEAM_LOOP_DB_PATH`。
+默认每周一北京时间 09:00 执行 Rust 命令 `team-loop --thanks-analysis`，更新 TOP3 词云。任务不会创建或升级数据库。先将 `config/systemd/team-loop-thanks-analysis.service` 和 `team-loop-thanks-analysis.timer` 放入 `/etc/systemd/system/`，按实际项目路径及运行账号调整。任务和 Web 服务必须使用同一个数据目录/数据库，在 `/etc/teamloop.env` 中配置一致的 `TEAM_LOOP_DATA_DIR` / `TEAM_LOOP_DB_PATH`。
 
 ```bash
 # 手动运行一次（前台一次性任务，可用于验证）

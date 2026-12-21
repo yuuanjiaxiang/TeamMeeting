@@ -1,6 +1,6 @@
 # Team Loop 文档导航
 
-默认采用 [Linux 部署与后台运行](LINUX_DEPLOYMENT.md)；[Windows 运维](DEPLOYMENT.md) 为兼容方案。
+Linux 默认运行 [Rust 后端](RUST.md)。请先查看 [Linux 部署与后台运行](LINUX_DEPLOYMENT.md) 或 [Windows 兼容部署](DEPLOYMENT.md)。
 
 按使用角色选择文档：
 
@@ -16,6 +16,7 @@
 
 ## 快速判断
 
+- 选择提示组件、弹窗、抽屉或新页面时，先看[项目基本原则](../README.md#项目基本原则)。
 - 不知道某个功能怎么操作：查 [使用手册](USER_GUIDE.md)。
 - 需要在另一台 Windows 电脑部署：查 [部署与运维](DEPLOYMENT.md)。
 - 需要增加页面、接口或权限：查 [二次开发指南](DEVELOPMENT.md)。

@@ -7344,16 +7344,13 @@ function bindEvents() {
     const backupRestore = event.target.closest(".backup-restore-btn");
     if (backupRestore) {
       const filename = backupRestore.dataset.backupFile || "";
-      if (!window.confirm(`确定恢复到备份「${filename}」吗？系统会先生成恢复前备份，然后覆盖当前数据库。`)) return;
+      if (!window.confirm(`确定恢复到备份「${filename}」吗？系统会先备份当前数据，再覆盖数据库。恢复后所有人都需要重新登录。`)) return;
       api("/api/backups/restore", {
         method: "POST",
         body: JSON.stringify({ filename }),
       })
-        .then((data) => {
-          state.backups = data.backups || state.backups;
-          renderBackups();
-          toast(data.message || "数据库已恢复");
-          return refreshAll();
+        .then(() => {
+          window.location.reload();
         })
         .catch((error) => toast(error.message));
       return;

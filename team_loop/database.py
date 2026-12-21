@@ -1,3 +1,6 @@
+from contextlib import closing
+from tempfile import NamedTemporaryFile
+
 from .common import *
 from .release_schema import create_release_tables
 
@@ -951,7 +954,7 @@ def prune_old_backups(conn):
     if retention_days <= 0:
         return
     cutoff = dt.datetime.now() - dt.timedelta(days=retention_days)
-    for row in conn.execute("SELECT id, filename, created_at FROM backups").fetchall():
+    for row in conn.execute("SELECT id, filename, created_at FROM backups WHERE kind='auto'").fetchall():
         try:
             created_at = dt.datetime.fromisoformat(row["created_at"])
         except ValueError:
@@ -959,7 +962,9 @@ def prune_old_backups(conn):
         if created_at >= cutoff:
             continue
         backup_path = BACKUP_DIR / row["filename"]
-        if backup_path.exists():
+        if not re.fullmatch(r"weekly_team_auto_[0-9_]+\.db", row["filename"]) or backup_path.is_symlink():
+            continue
+        if backup_path.exists() and not backup_path.samefile(DB_PATH):
             backup_path.unlink()
         conn.execute("DELETE FROM backups WHERE id=?", (row["id"],))
 
@@ -968,11 +973,21 @@ def create_database_backup(kind="manual", user_id=None):
     if not DB_PATH.exists():
         return None
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+    stamp = dt.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     filename = f"weekly_team_{kind}_{stamp}.db"
     target = BACKUP_DIR / filename
-    with sqlite3.connect(DB_PATH) as source, sqlite3.connect(target) as dest:
-        source.backup(dest)
+    with NamedTemporaryFile(dir=BACKUP_DIR, delete=False) as scratch:
+        stage = Path(scratch.name)
+    try:
+        with closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)) as source, closing(sqlite3.connect(stage)) as dest:
+            source.backup(dest)
+            if dest.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise RuntimeError("备份完整性检查失败")
+        if target.exists():
+            raise FileExistsError(target)
+        stage.replace(target)
+    finally:
+        stage.unlink(missing_ok=True)
     size = target.stat().st_size
     with connect() as conn:
         cursor = conn.execute(
@@ -988,7 +1003,8 @@ def create_database_backup(kind="manual", user_id=None):
             "自动备份已生成" if kind == "auto" else "手动备份已生成",
             {"filename": filename, "size_bytes": size, "kind": kind},
         )
-        prune_old_backups(conn)
+        if kind == "auto":
+            prune_old_backups(conn)
     return {"filename": filename, "size_bytes": size, "kind": kind}
 
 
@@ -1688,6 +1704,7 @@ def init_db():
         conn.execute("CREATE INDEX IF NOT EXISTS idx_reply_reactions_reply ON team_reply_reactions(reply_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_posts_activity ON team_posts(pinned, updated_at, created_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_posts_org ON team_posts(org_unit_id, deleted_at, updated_at)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_team_posts_summary ON team_posts(org_unit_id, category, user_id, view_count, pinned, COALESCE(updated_at,created_at)) WHERE deleted_at IS NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_posts_page ON team_posts(org_unit_id, deleted_at, pinned DESC, COALESCE(updated_at,created_at) DESC, id DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_moments_org_date ON team_moments(org_unit_id, deleted_at, event_date DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_team_moment_images_moment ON team_moment_images(moment_id, sort_order, id)")

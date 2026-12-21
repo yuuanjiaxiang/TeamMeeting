@@ -23,7 +23,7 @@ def main():
         data = Path(folder)
         values = os.environ.copy()
         values.update(TEAM_LOOP_DATA_DIR=folder, TEAM_LOOP_DB_PATH=str(data/'weekly_team.db'),
-                      TEAM_LOOP_REQUIRE_HTTPS='0', TEAM_LOOP_PYTHON=sys.executable)
+                      TEAM_LOOP_BACKEND='rust', TEAM_LOOP_BACKUP_DIR=str(data/'backups'), TEAM_LOOP_REQUIRE_HTTPS='0', TEAM_LOOP_PYTHON=sys.executable)
         production_port, gray_port, dev_port = free_port(), free_port(), free_port()
         def run(*args,expected=0):
             result = subprocess.run(['bash',str(ROOT/'deploy.sh'),*args],env=values,capture_output=True,text=True,timeout=30)
@@ -32,7 +32,9 @@ def main():
         opener = build_opener(ProxyHandler({}))
         def health(port):
             with opener.open(f'http://127.0.0.1:{port}/api/health',timeout=3) as response:
-                return json.load(response)
+                info = json.load(response)
+                assert info['engine'] == 'rust'
+                return info
         try:
             run('migrate')
             run('start','--port',str(production_port))
@@ -61,10 +63,14 @@ def main():
             assert health(production_port)['database']=='ok'
             with sqlite3.connect(gray_db) as conn:
                 conn.execute("DELETE FROM users WHERE username='mock-preview'")
+            with sqlite3.connect(data/'weekly_team.db') as conn:
+                conn.execute("UPDATE users SET display_name='灰度期间正式写入' WHERE username='admin'")
+            release = Path(json.loads((data/'deploy/runtime/gray-release.json').read_text())['path'])
+            assert (release/'bin/team-loop').is_file() and not (release/'target').exists()
             run('promote','--port',str(production_port))
             assert health(production_port)['database']=='ok'
             with sqlite3.connect(data/'weekly_team.db') as conn:
-                assert conn.execute("SELECT display_name FROM users WHERE username='admin'").fetchone()[0]=='灰度测试'
+                assert conn.execute("SELECT display_name FROM users WHERE username='admin'").fetchone()[0]=='灰度期间正式写入'
             run('rollback','--port',str(production_port))
             with sqlite3.connect(data/'weekly_team.db') as conn:
                 assert conn.execute("SELECT display_name FROM users WHERE username='admin'").fetchone()[0]!='灰度测试'

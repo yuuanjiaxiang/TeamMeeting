@@ -241,6 +241,10 @@ def main():
                 "/api/team-posts",
             ):
                 request_json(opener, base_url, path, org_path="ess/mo")
+            archived = request_json(opener, base_url, "/api/archive/search?keyword=ESS", org_path="ess/mo")
+            keys = {(item["type"], item["id"]) for item in archived["results"]}
+            assert ("team_posts", root_announcement_id) in keys and ("meetings", root_meeting_id) in keys
+            assert ("team_posts", root_post_id) not in keys and ("morning", root_morning_id) not in keys
             expect_http_status(opener, base_url, f"/api/team-posts/{root_post_id}", 404, org_path="ess/mo")
             request_json(opener, base_url, f"/api/team-posts/{root_announcement_id}", org_path="ess/mo")
             expect_http_status(opener, base_url, f"/api/morning-items/{root_morning_id}/history", 404, org_path="ess/mo")

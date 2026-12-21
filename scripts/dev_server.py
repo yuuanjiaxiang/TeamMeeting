@@ -6,11 +6,13 @@ import time
 from pathlib import Path
 
 
-WATCH_SUFFIXES = {".py", ".html", ".css", ".js", ".json"}
+from service_command import service_command
+
+WATCH_SUFFIXES = {".rs", ".sql", ".toml", ".lock", ".py", ".html", ".css", ".js", ".json", ".txt"}
 
 
 def file_snapshot(root: Path) -> dict[str, tuple[int, int]]:
-    paths = [root / "server.py", root / "team_loop", root / "static", root / "previews"]
+    paths = [root / "Cargo.toml", root / "Cargo.lock", root / "src", root / "server.py", root / "team_loop", root / "static", root / "previews"]
     snapshot = {}
     for path in paths:
         candidates = [path] if path.is_file() else path.rglob("*") if path.exists() else []
@@ -29,7 +31,8 @@ def start_child(root: Path, host: str, port: int) -> subprocess.Popen:
     environment = os.environ.copy()
     environment["TEAM_LOOP_ENV"] = "development"
     environment["TEAM_LOOP_RELEASE"] = f"dev-{int(time.time() * 1000)}"
-    command = [sys.executable, "-u", "server.py", "--host", host, "--port", str(port)]
+    environment.setdefault("TEAM_LOOP_PYTHON", sys.executable)
+    command = [*service_command(root, development=True), "--host", host, "--port", str(port)]
     return subprocess.Popen(command, cwd=root, env=environment)
 
 

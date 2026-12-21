@@ -2,6 +2,8 @@
 
 ## 1. 通用约定
 
+Linux 默认由 [Rust 服务](RUST.md) 提供原有接口。`GET /api/health` 增加 `engine` 字段。响应头 `X-Team-Engine` 标记处理链路，`rust` 表示原生处理，`compat` 表示由本地兼容模块返回。成功恢复数据库会撤销会话和待完成的 SSO 登录，前端重新加载后需要重新登录。
+
 - 基础地址：`http://<host>:<port>`；
 - 数据格式：除静态文件外均使用 JSON；
 - 日期格式：`YYYY-MM-DD`；
@@ -125,8 +127,8 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | PATCH | `/api/morning-items/order` | 管理员提交当前层级完整参会人员 ID，保存早例会显示顺序 |
 | PATCH/DELETE | `/api/morning-items/{id}` | 更新或删除可编辑事项 |
 | GET | `/api/morning-items/{id}/history` | 获取事项跨日进展 |
-| GET | `/api/archive/years` | 获取可归档年份统计 |
-| GET | `/api/archive/search` | 跨会议、对话和早例会搜索 |
+| GET | `/api/archive/years` | 按可见团队和来源模块统计，会议议题按会议日期归档 |
+| GET | `/api/archive/search` | 检索会议、议题、讨论、回复、团队时刻和早例会，组织范围与来源页面一致 |
 
 历史日期只读。未完成事项由服务端按日继承，客户端不应自行复制。更新或删除时传入查询结果中的 `version` 作为 `expected_version`，收到 409 后应重新加载数据。前端每 12 秒查询轻量版本号；没有正在编辑时自动刷新，有未保存输入时只显示“有更新”并由用户手动刷新，避免覆盖输入。管理员排序必须恰好提交当前层级中纳入早例会的全部有效账号。
 

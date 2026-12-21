@@ -11,7 +11,7 @@ Environment=TEAM_LOOP_ENV=production
 Environment=TEAM_LOOP_TRUST_PROXY=1
 Environment=PYTHONUNBUFFERED=1
 EnvironmentFile=-/etc/teamloop.env
-ExecStart=/usr/bin/python3 /opt/teamloop/server.py --host 127.0.0.1 --port 8000
+ExecStart=/opt/teamloop/target/release/team-loop --host 127.0.0.1 --port 8000
 Restart=on-failure
 RestartSec=3
 TimeoutStopSec=15

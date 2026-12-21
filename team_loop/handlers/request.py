@@ -390,8 +390,8 @@ class RequestHandlerMixin:
         filename = (query.get("file") or [""])[0]
         if not filename or "/" in filename or "\\" in filename or not filename.endswith(".db"):
             raise AppError(400, "备份文件名不合法")
-        file_path = (BACKUP_DIR / filename).resolve()
-        if BACKUP_DIR.resolve() not in file_path.parents or not file_path.exists():
+        file_path = BACKUP_DIR / filename
+        if file_path.is_symlink() or not file_path.is_file() or file_path.samefile(DB_PATH):
             raise AppError(404, "备份文件不存在")
         content = file_path.read_bytes()
         self.send_response(200)

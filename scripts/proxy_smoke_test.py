@@ -25,7 +25,7 @@ def request_json(url, method="GET", payload=None, headers=None):
         },
     )
     with urlopen(request, timeout=15) as response:
-        return response.status, dict(response.headers.items()), json.load(response)
+        return response.status, response.headers, json.load(response)
 
 
 def main():

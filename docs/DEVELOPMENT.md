@@ -1,12 +1,12 @@
 # Team Loop 二次开发指南
 
-`team_loop/release_trunks.py` 维护主干和继承。只沿组织树中主动选择的直属上下级关系同步，在上级写事务内更新下级计划、修订号和审计记录。手动表单和导入器按实际变动的字段停止跟随。移动组织时清除旧继承关系。新增主干写入口也应调用 `propagate`，避免绕过下级同步。用 `python scripts/releases_smoke_test.py` 检查多级同步、独立改期、撤销和移动团队。
+`src/releases/trunks.rs` 和兼容模块 `team_loop/release_trunks.py` 共用 `team_loop/sync_plans.sql` 维护主干和继承。只沿组织树中主动选择的直属上下级关系同步，在上级写事务内更新下级计划、修订号和审计记录。手动表单和导入器按实际变动的字段停止跟随。移动组织时清除旧继承关系。新增主干写入口也应调用 `propagate`，避免绕过下级同步。用 `python scripts/releases_smoke_test.py` 检查多级同步、独立改期、撤销和移动团队。
 
-版本日历由 `static/release-calendar.js` 和 `release-calendar.css` 渲染。切换年份时通过 `team_loop/release_calendar.py` 一次读取全年转测和标记，按团队本地日期归组。日历内的版本预设复用原排期表单和接口，手动标签独立保存。运行 `node scripts/release_calendar_test.mjs` 检查闰年、跨年、同日转测优先显示和只读入口。
+版本日历由 `static/release-calendar.js` 和 `release-calendar.css` 渲染。切换年份时通过 `src/releases.rs`（兼容实现为 `team_loop/release_calendar.py`） 一次读取全年转测和标记，按团队本地日期归组。日历内的版本预设复用原排期表单和接口，手动标签独立保存。运行 `node scripts/release_calendar_test.mjs` 检查闰年、跨年、同日转测优先显示和只读入口。
 
-版本管理由 `static/releases.js` 按时段加载，`static/release-timeline.js` 负责横向分支图、日期计算和滑动。后端入口为 `team_loop/handlers/releases.py`。查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。`static/release-planning.js` 负责预设表单和导入提示。界面预设和缩进表共用主干与特性校验。独立工单表、排期表和旧版明细共用预览及整批提交，预设保存使用团队修订号校验。运行 `python scripts/releases_smoke_test.py`、`node scripts/release_planning_test.mjs` 和 `node scripts/release_timeline_test.mjs` 验证缺表修复、升级、版本预设、缩进导入、工单关联、团队隔离及横向排期。主干和特性转测时间分别保存，确认随包仍需实际出包和合入记录。详见[版本管理](RELEASES.md)。
+版本管理由 `static/releases.js` 按时段加载，`static/release-timeline.js` 负责横向分支图、日期计算和滑动。后端入口为 `src/releases.rs`，追溯查询在 `src/releases/details.rs`，预设和导入由 `team_loop/handlers/releases.py` 处理。兼容查询、Excel、校验和结构分别在 `release_queries.py`、`release_excel.py`、`release_import.py`、`release_schema.py`。`static/release-planning.js` 负责预设表单和导入提示。界面预设和缩进表共用主干与特性校验。独立工单表、排期表和旧版明细共用预览及整批提交，预设保存使用团队修订号校验。运行 `python scripts/releases_smoke_test.py`、`node scripts/release_planning_test.mjs` 和 `node scripts/release_timeline_test.mjs` 验证缺表修复、升级、版本预设、缩进导入、工单关联、团队隔离及横向排期。主干和特性转测时间分别保存，确认随包仍需实际出包和合入记录。详见[版本管理](RELEASES.md)。
 
-手工拉出、目标登记和资料纠错在 `team_loop/release_flow.py`，接口统一按当前团队、记录 ID 和 `serial` 校验。主干节点编码和特性编号是导入引用，修改显示名称不得重建记录。显式清空手工表单日期不同于 Excel 空值跳过。用 `python scripts/releases_demo.py --showcase --port 8028` 在临时库验证多主干组合。
+手工拉出、目标登记和资料纠错在 `src/releases/edit.rs`（兼容实现为 `team_loop/release_flow.py`），接口统一按当前团队、记录 ID 和 `serial` 校验。主干节点编码和特性编号是导入引用，修改显示名称不得重建记录。显式清空手工表单日期不同于 Excel 空值跳过。用 `python scripts/releases_demo.py --showcase --port 8028` 在临时库验证多主干组合。
 
 开发前先确认 [分支边界](BRANCHES.md)：团队管理维护在 `main`，AI 看板及采集插件维护在 `codex/ai-audit-dashboard`，不要在主干重新注册 AI 页面、路由、权限或建表初始化。
 
@@ -14,23 +14,32 @@
 
 ## 1. 技术栈与设计目标
 
-Team Loop 是无构建步骤的模块化单体应用：
-
-- 后端：Python 标准库 `http.server`、`sqlite3`；
-- 前端：原生 ES Module、HTML、CSS；
-- 数据库：SQLite；
-- 部署：Linux Bash 后台管理与可选 systemd；Windows PowerShell/批处理为兼容方案；
-- 第三方前端资源：放在 `static/vendor/`，运行时不依赖外网。
-
-这种结构适合小团队低成本部署。二次开发应优先保持“无需 pip/npm 安装”和“单目录可发布”的特性。
+Linux 使用 Rust 1.88+ 构建后端，Axum 和 Tokio 处理 HTTP，rusqlite 访问 SQLite。原生 HTML、CSS 和 JavaScript 继续直接发布。企业 SSO 登录与诊断、版本模板与导入、版本预设、旧库转换和服务管理仍依赖 Python 3.10+ 标准库。详见 [原生模块和兼容范围](RUST.md)。Windows 保留原有部署入口。
 
 ## 2. 项目结构
 
 ```text
 TeamMeeting/
+├─ Cargo.toml / Cargo.lock      # Rust 工具链要求与锁定依赖
+├─ src/
+│  ├─ main.rs / api.rs          # Axum 入口、路由、请求限制和事务
+│  ├─ auth.rs / org.rs          # 认证、模块权限和组织范围
+│  ├─ accounts.rs / types.rs    # 账号维护、批量调整、类型和参与名单
+│  ├─ org_edit.rs / settings.rs # 组织维护、系统配置与 SSO 配置校验
+│  ├─ processes.rs / processes/ # 流程模板、审批、执行快照与进度
+│  ├─ releases.rs / releases/   # 版本年历、主干继承、版本维护、追溯
+│  ├─ bootstrap.rs / schema.sql # 现有库检查和全新安装
+│  ├─ db.rs / backup.rs         # SQLite 连接、快照和恢复
+│  ├─ atlas.rs / atlas/         # 四张地图授权、查询与写入
+│  ├─ meetings.rs / meetings/   # 参会人、议题库、批量安排、会议纪要
+│  ├─ archive.rs                # 归档检索，复用 team_loop/archive.sql
+│  ├─ thanks.rs / thanks/       # 感谢统计、词云与定时分析
+│  └─ compat.rs                 # 本机 Python 兼容进程
 ├─ server.py                    # 兼容启动入口，仅组装并启动后端
 ├─ team_loop/
 │  ├─ config.py                 # 路径、系统常量、权限初始值、并发参数
+│  ├─ module_catalog.json       # 两端共用的模块目录
+│  ├─ default_settings.json     # 两端共用的系统设置定义和初始值
 │  ├─ common.py                 # 日期、JSON、密码、SQLite 连接等通用能力
 │  ├─ database.py               # 表结构、幂等迁移、种子数据、备份基础能力
 │  ├─ sso_http.py               # OAuth2/OIDC HTTPS 连接池与 Discovery 缓存
@@ -70,14 +79,13 @@ TeamMeeting/
 ## 3. 请求生命周期
 
 1. 浏览器通过 `static/app.js` 的 `api()` 发起请求。
-2. `team_loop.handlers.request.RequestHandlerMixin` 解析路径、方法和 JSON。
-3. `module_for_path()` 将业务接口映射到模块权限。
-4. 公开接口直接执行；受保护接口先读取会话并校验模块及操作权限。
-5. 业务方法通过 `connect()` 访问 SQLite。
-6. 写操作调用 `write_audit()` 记录审计日志。
-7. 前端更新 `state` 并调用对应 `render*()` 函数重绘模块；页面重新获得焦点、重新显示或切换模块时会同步认证与最新数据。
+2. `src/main.rs` 解析路径、代理头和请求体限制，阻塞操作交给独立任务执行。
+3. `src/api.rs` 选择原生处理函数。兼容功能经 `src/compat.rs` 和 `team_loop/compat.py` 进入原有权限与业务逻辑。
+4. 原生业务接口在 SQLite 事务中校验范围并执行读写。四张地图使用独立的账号白名单。
+5. 保存重要改动时在同一事务调用 `ctx.audit().log(...)`，兼容模块调用 `write_audit()`。
+6. 返回 JSON 后前端更新 `state` 和对应视图。图片、文件下载和重定向按原协议返回。
 
-接口统一返回 JSON。业务异常使用 `AppError(status, message)`，前端通过 Toast 展示 `error` 字段。
+业务异常使用 Rust 的 `Error` 或兼容层的 `AppError`。前端根据[项目基本原则](../README.md#项目基本原则)展示 `error` 字段。字段错误就地标注，需要用户持续对照的错误用 Alert，短暂的操作反馈用 Toast。
 
 ## 4. 前端组织方式
 
@@ -89,7 +97,7 @@ TeamMeeting/
 2. 在 `static/app.js` 的 `pages` 增加导航配置；
 3. 为模块增加 `loadXxx()` 和 `renderXxx()`；
 4. 在 `refreshPageData()` 的 loader 映射中注册；
-5. 在 `team_loop/config.py` 的 `MODULE_CATALOG`、初始类型权限，以及 `team_loop/handlers/request.py` 的 `module_for_path()` 中注册；
+5. 在 `team_loop/module_catalog.json`、初始类型权限、`src/api.rs` 与 `team_loop/handlers/request.py` 的 `module_for_path()` 中注册并更新新库基线。
 6. 访客范围由数据库中的 `guest` 权限模板控制，不要另加前端硬编码白名单。
 
 团队时刻是新增模块的完整参考：`team_moments` 与 `team_moment_images` 使用独立表，读取、写入和图片访问都通过当前选中组织精确过滤，不允许祖先记录向下透传。图片接口在 JSON 路由前单独输出二进制，但仍必须执行会话、模块和组织权限校验。由于原生 `<img>` 请求不会携带 `X-Team-Org-Path`，列表接口生成图片 URL 时必须附带已校验的组织路径，图片接口再按当前会话重新校验该路径；不要直接信任查询参数。修改该模块后运行 `python scripts/team_moments_smoke_test.py` 和组织范围测试。
@@ -102,10 +110,10 @@ TeamMeeting/
 
 所有来自用户或接口的文本在插入 HTML 字符串前必须经过 `escapeHtml()`。日期统一使用 `YYYY-MM-DD`，显示时使用 `shortDate()` 或 `shortDateTime()`。
 
-### 表单和弹窗
+### 表单与交互组件
 
-- 简单创建可以使用页面内表单；
-- 修改、详情、长内容和确认删除使用弹窗；
+新增或调整交互时，按[项目基本原则](../README.md#项目基本原则)选择提示组件和操作位置，评审时逐项核对三个检查点。简单表单可直接放在页内或使用 Modal，需要对照原页时用抽屉，复杂独立流程用新页面。确认操作要区分按钮旁的轻量确认（Popconfirm）和必须先处理的决策（Modal）。
+
 - 绑定新表单时复用 `bindForm()` 或在统一的 `submit` 事件中处理；
 - 动态生成的按钮使用事件委托，不要为每一行重复注册监听器；
 - 所有按钮必须有明确的禁用、加载、成功或失败反馈。
@@ -126,23 +134,15 @@ TeamMeeting/
 
 ### 路由
 
-路由集中在 `team_loop/handlers/request.py` 的 API 分发区域，业务实现放进对应领域 Mixin。推荐形式：
-
-```python
-if path == "/api/example":
-    if method == "GET":
-        return {"items": self.list_examples()}
-    if method == "POST":
-        return self.create_example()
-```
+新增接口先在 `src/api.rs` 按方法和路径匹配，并绑定对应权限。业务处理放在独立领域模块中。兼容代码保留在 `team_loop/handlers/`，避免给原生接口添加失败后重复写入的路径。
 
 动态资源使用 `parts` 判断，并在转换 ID 前确认路径长度。对外错误使用清晰中文，不返回 SQL、文件路径或堆栈。
 
 ### 权限
 
-权限不是仅隐藏按钮。每个写接口都必须在服务端调用以下一种校验：
+每个写接口均需校验模块、操作权限以及资源归属。
 
-- `self.require_admin()`：仅管理员；
+- 仅管理员操作使用 `ctx.a.admin()?` 或 `self.require_admin()`。
 - 当前用户与资源所有者判断：只能修改自己的内容；
 - 模块操作权限：由统一路由权限层处理。
 
@@ -196,14 +196,14 @@ SSO 使用配置项 `sso_group_claim` 读取群组，`match_sso_org_unit()` 只�
 ### 数据写入
 
 - 使用 SQL 参数绑定，禁止拼接用户输入；
-- 多步写操作放在同一个 `with connect() as conn` 事务中；
+- 多步写操作在一个事务中完成，Rust 使用 `TransactionBehavior::Immediate`。
 - 删除历史业务数据优先软删除并进入回收站；
-- 写操作应调用 `write_audit()`；
+- 写操作应在同一事务内记录审计日志。
 - 不在 API 中返回密码哈希、会话标识或完整敏感信息。
 
 ## 6. 数据库迁移
 
-`team_loop/database.py` 的 `init_db()` 每次启动都会执行，迁移必须幂等。
+启动时由 `src/bootstrap.rs` 检查数据库。新库使用内置 SQL 创建，历史结构升级调用 `team_loop/database.py` 的 `init_db()`。迁移必须幂等，更新后按 [Rust 构建和回归](RUST.md) 生成并验证基线。
 
 新增表使用 `CREATE TABLE IF NOT EXISTS`。为现有表增加字段使用：
 
@@ -231,11 +231,13 @@ python scripts\organization_scope_smoke_test.py
 python scripts\dev_server.py --host 127.0.0.1 --port 8000
 ```
 
-它会监视 `server.py`、`team_loop/`、`static/` 和 `previews/` 中的 Python、HTML、CSS、JavaScript 与 JSON 文件。保存后后端自动重启，开发页面会轮询健康接口并刷新。
+它会监视 `src/`、`Cargo.toml`、`Cargo.lock`、`server.py`、`team_loop/`、`static/` 和 `previews/` 中的 Rust、SQL、Python、HTML、CSS、JavaScript、JSON 与词库文本文件。保存后后端自动重启，开发页面会轮询健康接口并刷新。
 
 不要让开发服务连接正式数据库进行破坏性测试。复杂数据迁移和写操作应在灰度数据库上验证。
 
 ## 8. 验证清单
+
+Linux 优先执行 [Rust 后端回归](RUST.md)。下列独立 Python 脚本用于验证兼容实现。
 
 每次提交前运行：
 
@@ -327,9 +329,9 @@ python scripts\seed_scale_mock.py --target-users 100 --seed 20260811
 Mock 账号仅用于灰度体验，禁止把灰度数据库、`mock_backups/` 或统一测试密码提交到 Git，也禁止将生成后的灰度库提升或复制为正式数据库。重新执行 `deploy.ps1 -Action Gray` 会从正式库重新制作灰度快照，因此会清除此前生成的 Mock 数据；需要体验时应在灰度部署完成后最后执行本脚本。
 # 性能与模块边界更新
 
-2026-10-05：页面按模块注册和加载、请求调度、分页及新模块接入约束见 [PERFORMANCE.md](PERFORMANCE.md)。排班明细位于 `static/shift-workspace.js` / `.css`，讨论分页位于 `team_loop/handlers/forum_reads.py`，缓存和后台维护位于 `team_loop/runtime_performance.py`。新增功能优先在所属模块中实现；现存公共入口中的旧逻辑尚未全部迁出。
+2026-10-05：页面按模块注册和加载、请求调度、分页及新模块接入约束见 [PERFORMANCE.md](PERFORMANCE.md)。排班明细位于 `static/shift-workspace.js` / `.css`，讨论分页位于 `src/forum.rs`，缓存和后台维护位于 `src/assets.rs` 与 `src/main.rs`。新增功能优先在所属模块中实现；现存公共入口中的旧逻辑尚未全部迁出。
 
-2026-10-06：会议日期多选在 `static/meeting-calendar-planner.js`，批量服务在 `team_loop/handlers/meeting_batch.py`，通过单事务保证全成或全败。`POST /api/meetings/batch-agenda` 接收 `dates:[{date,meeting_id?}]`、`items:[{option_id,owner_id?}]`，沿用 meetings.create 权限，只操作当前团队的会议和预设，责任人遵循协调范围。已有议题不覆盖，新建草稿按日期/标题/创建人复用。运行 `python scripts/meeting_batch_smoke_test.py` 回归。
+2026-10-06：会议日期多选在 `static/meeting-calendar-planner.js`，批量服务在 `src/meetings.rs`，通过单事务保证全成或全败。`POST /api/meetings/batch-agenda` 接收 `dates:[{date,meeting_id?}]`、`items:[{option_id,owner_id?}]`，沿用 meetings.create 权限，只操作当前团队的会议和预设，责任人遵循协调范围。已有议题不覆盖，新建草稿按日期/标题/创建人复用。运行 `python scripts/meeting_batch_smoke_test.py` 回归。
 
 桌面适配集中在最后加载的 `static/responsive-desktop.css`，使用 CSS 视口断点，不检测物理屏幕或修改 zoom/font-size。测试 2560×1440、1920×1080、1536×864、1280×720 以及 1024×768；日历、流程图和表格只允许容器内滚动。`static/score-period.js` 独立处理红黑榜年月边界，运行 `node scripts/performance_ui_test.mjs` 验证闰年、无效月份、进展倒序和颜色合法性。
 
@@ -342,6 +344,6 @@ Mock 账号仅用于灰度体验，禁止把灰度数据库、`mock_backups/` �
 
 Linux 运行入口为 `deploy.sh` 和 `scripts/linux_service.py`，默认独立会话后台运行，所有运行状态、日志、源码发布快照与数据库备份放在数据目录。Linux 默认方案见 [LINUX_DEPLOYMENT.md](LINUX_DEPLOYMENT.md)；Windows 脚本保留兼容。验证运行 `python3 scripts/linux_service_smoke_test.py`，仅使用隔离临时目录。
 
-Thank You 内容分析独立在 `team_loop/thanks_insights.py` 与 `static/thanks-insights.js`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。周任务由 `run_thanks_analysis.sh` / systemd timer 调用 `scripts/thanks_analysis.py`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，详情浮层不能超出视口。
+Thank You 内容分析使用 `src/thanks/insights.rs` 和 `static/thanks-insights.js`，与兼容程序共用 `team_loop/thanks_keywords.txt`，不改变榜单的直属接收者及祖先发送者口径。关键词仅从原文提取，不请求外部模型。Linux 周任务由 `run_thanks_analysis.sh` 或 systemd timer 运行 `team-loop --thanks-analysis`，与 Web 服务共享数据目录；验证 `python3 scripts/thanks_insights_smoke_test.py`。小心心浮层必须关闭过期组织/身份/月份上下文，原文和关键词始终转义，详情浮层不能超出视口。
 
 四张地图是团队成员页旁的授权工作区。地图权限独立于用户类型，并按账号、地图、组织和操作逐次检查。路由、表和回归入口见[四张地图](TEAM_MAPS.md)。

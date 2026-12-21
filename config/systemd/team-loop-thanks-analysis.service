@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh Team Loop Thank You TOP3 word walls
+Description=Refresh Team Loop Thank You TOP3 word clouds
 
 [Service]
 Type=oneshot
@@ -7,5 +7,6 @@ User=teamloop
 Group=teamloop
 WorkingDirectory=/opt/teamloop
 EnvironmentFile=-/etc/teamloop.env
-ExecStart=/usr/bin/python3 /opt/teamloop/scripts/thanks_analysis.py --timezone Asia/Shanghai
+Environment=TZ=Asia/Shanghai
+ExecStart=/opt/teamloop/target/release/team-loop --thanks-analysis
 UMask=0077

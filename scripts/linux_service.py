@@ -14,6 +14,8 @@ import sys
 import time
 from urllib.request import build_opener, ProxyHandler
 
+from service_command import service_command
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.environ.get('TEAM_LOOP_DATA_DIR', ROOT / 'data')).resolve()
 RUNTIME = DATA / 'deploy' / 'runtime'
@@ -52,26 +54,32 @@ def snapshot(source, target):
     if not source.exists() or source.resolve() == target.resolve():
         raise RuntimeError('快照源数据库不存在或目标与源相同')
     target.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(source) as src, sqlite3.connect(target) as dst:
+    with sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True) as src, sqlite3.connect(target) as dst:
         src.backup(dst)
         if dst.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
             raise RuntimeError('数据库快照校验失败')
 
 
 def release_copy():
+    command = service_command(ROOT)
     folder = DATA / 'deploy' / 'releases' / f"gray-{time.time_ns()}"
-    ignored = shutil.ignore_patterns('data', '.git', '.agents', '.codex', '.aws', '__pycache__', '*.pyc', 'work', '.env', '.env.*')
+    ignored = shutil.ignore_patterns('data', 'target', 'bin', '*.db', '*.db-*', '.git', '.agents', '.codex', '.aws', '__pycache__', '*.pyc', 'work', '.env', '.env.*')
     def ignore(directory, names):
         return set(ignored(directory, names)) | {name for name in names if (Path(directory) / name).resolve() == DATA}
     shutil.copytree(ROOT, folder, ignore=ignore)
+    if len(command) == 1:
+        (folder / "bin").mkdir()
+        shutil.copy2(command[0], folder / "bin/team-loop")
     return folder
 
 
 def environment(env, release):
     values = os.environ.copy()
+    values.setdefault("TEAM_LOOP_PYTHON", sys.executable)
+    backups = DATA / 'deploy/gray/backups' if env == 'gray' else Path(values.get('TEAM_LOOP_BACKUP_DIR', DATA / 'backups')).resolve()
     db = DATA / 'deploy' / 'gray' / 'weekly_team_gray.db' if env == 'gray' else PRODUCTION_DB
     values.update(TEAM_LOOP_DATA_DIR=str(DATA), TEAM_LOOP_DB_PATH=str(db),
-                  TEAM_LOOP_BACKUP_DIR=str(DATA / ('deploy/gray/backups' if env == 'gray' else 'backups')),
+                  TEAM_LOOP_BACKUP_DIR=str(backups),
                   TEAM_LOOP_ENV='development' if env == 'dev' else env,
                   TEAM_LOOP_RELEASE=release.name)
     return values
@@ -112,7 +120,10 @@ def start(env, args):
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         probe.bind((args.host, port))
     log = RUNTIME / f'{env}.log'
-    command = [sys.executable, '-u', str(release / ('scripts/dev_server.py' if env == 'dev' else 'server.py')), '--host', args.host, '--port', str(port)]
+    command = service_command(release, development=env == 'dev')
+    if env == 'dev':
+        command = [sys.executable, '-u', str(release / 'scripts/dev_server.py')]
+    command.extend(['--host', args.host, '--port', str(port)])
     with log.open('ab') as output:
         proc = subprocess.Popen(command, cwd=release, env=environment(env, release), stdin=subprocess.DEVNULL,
                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
@@ -162,7 +173,7 @@ def promote(args):
     backup = DATA / 'deploy' / 'backups' / f'production-{time.time_ns()}.db'
     snapshot(PRODUCTION_DB, backup)
     write(RUNTIME / 'rollback.json', {'path': previous['path'], 'database': str(backup)})
-    snapshot(gray_db, PRODUCTION_DB)
+    # Promote only the tested code. Startup migrates the current production data in place.
     write(RUNTIME / 'active-release.json', gray_release)
     try:
         start('production', args)
@@ -193,7 +204,7 @@ def main():
                 record = read(state_path(env))
                 print(f"{env}: {'运行中' if running(record) else '已停止'}" + (f"，PID {record['pid']}，端口 {record['port']}" if running(record) else ''))
         elif args.action == 'migrate':
-            subprocess.run([sys.executable, str(ROOT / 'server.py'), '--migrate-only'], env=environment(args.env, ROOT), check=True)
+            subprocess.run([*service_command(ROOT), '--migrate-only'], cwd=ROOT, env=environment(args.env, ROOT), check=True)
         elif args.action in ['start', 'stop', 'restart']:
             if args.action in ['stop', 'restart']:
                 stop(args.env)
@@ -208,6 +219,7 @@ def main():
             if not previous:
                 raise RuntimeError('没有可回滚的正式发布')
             stop('production')
+            snapshot(PRODUCTION_DB, DATA / 'deploy' / 'backups' / f'before-rollback-{time.time_ns()}.db')
             snapshot(Path(previous['database']), PRODUCTION_DB)
             write(RUNTIME / 'active-release.json', {'path': previous['path']})
             start('production', args)

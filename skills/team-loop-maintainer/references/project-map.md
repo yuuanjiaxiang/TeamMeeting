@@ -2,18 +2,20 @@
 
 ## Primary ownership
 
+Check `docs/RUST.md` for the exact route split between the Linux Rust backend and the Python compatibility processes.
+
 | Concern | Primary location | Also inspect |
 | --- | --- | --- |
-| Tables and migrations | `team_loop/database.py:init_db` | seed functions, backup verification |
-| HTTP and API routing | `team_loop/handlers/request.py` | composed `team_loop/handler.py` |
-| Authentication, users and organizations | `team_loop/handlers/accounts.py` | SSO/database helpers, system settings |
-| Collaboration domains | `team_loop/handlers/collaboration.py` | moments, forum, morning and processes |
-| Project follow-up | `team_loop/handlers/followup.py`, `static/morning-followup.js`, `static/morning-followup.css` | morning list integration, cutoff report, optimistic drafts; `docs/PROJECT_FOLLOWUP.md` |
-| Operational domains | `team_loop/handlers/operations.py` | scores, meetings, links, shifts and thanks |
-| System operations | `team_loop/handlers/system.py` | recycle, archive, backups, settings and audit |
-| Permissions | `team_loop/config.py`, `team_loop/permissions.py` | `static/app.js` access helpers and navigation |
-| Four maps | `team_loop/handlers/team_maps.py`, `team_loop/atlas_access.py`, `team_loop/atlas_records.py`, `team_loop/atlas_views.py` | `static/team-maps.js`, `static/atlas-*.js`, `static/team-maps.css`, `docs/TEAM_MAPS.md` |
-| Version management | `team_loop/handlers/releases.py`, `team_loop/release_*.py` | `static/releases.js`, `static/releases.css`, `docs/RELEASES.md` |
+| Tables and migrations | `src/bootstrap.rs`, `src/db.rs`, `src/backup.rs`, `team_loop/database.py:init_db` | seed functions, backup verification |
+| HTTP and API routing | `src/main.rs`, `src/api.rs`, `src/compat.rs`, `team_loop/handlers/request.py` | composed `team_loop/handler.py` |
+| Authentication, users and organizations | `src/auth.rs`, `src/accounts.rs`, `src/types.rs`, `src/members.rs`, `src/org.rs`, `src/org_edit.rs`, `team_loop/handlers/accounts.py` | SSO/database helpers, system settings |
+| Collaboration domains | `src/moments.rs`, `src/forum.rs`, `src/morning.rs`, `src/processes.rs`, `src/processes/`, `team_loop/handlers/collaboration.py` | moments, forum, morning and processes |
+| Project follow-up | `src/morning.rs`, `team_loop/handlers/followup.py`, `static/morning-followup.js`, `static/morning-followup.css` | morning list integration, cutoff report, optimistic drafts; `docs/PROJECT_FOLLOWUP.md` |
+| Operational domains | `src/rules.rs`, `src/meetings.rs`, `src/meetings/`, `src/links.rs`, `src/shifts.rs`, `src/thanks.rs`, `src/thanks/insights.rs`, `team_loop/handlers/operations.py` | scores, meetings, links, shifts and thanks |
+| System operations | `src/utilities.rs`, `src/settings.rs`, `team_loop/default_settings.json`, `src/archive.rs`, `team_loop/archive.sql`, `src/backup.rs`, `team_loop/handlers/system.py` | recycle, archive, backups, settings and audit |
+| Permissions | `src/auth.rs`, `src/types.rs`, `team_loop/module_catalog.json`, `team_loop/config.py`, `team_loop/permissions.py` | `static/app.js` access helpers and navigation |
+| Four maps | `src/atlas.rs`, `src/atlas/records.rs`, `team_loop/handlers/team_maps.py`, `team_loop/atlas_access.py`, `team_loop/atlas_records.py`, `team_loop/atlas_views.py` | `static/team-maps.js`, `static/atlas-*.js`, `static/team-maps.css`, `docs/TEAM_MAPS.md` |
+| Version management | `src/releases.rs`, `src/releases/`, `team_loop/sync_plans.sql`, `team_loop/handlers/releases.py`, `team_loop/release_*.py` | `static/releases.js`, `static/releases.css`, `docs/RELEASES.md` |
 | Team moments | `team_moments`, `team_moment_images`, protected image endpoint | `#moments`, card/timeline renderer and edit modal |
 | Organization tree and route scope | `org_units`, `organization_context()` | SSO group mapping, people-centered module queries, sidebar organization switcher |
 | Page markup and dialogs | `static/index.html` | render functions in `static/app.js` |
@@ -52,7 +54,7 @@
 
 ## High-risk areas
 
-- `server.py` is a compatibility entry point. Domain code belongs in `team_loop/`; route ordering in `handlers/request.py` can still shadow dynamic paths.
+- `server.py` is a compatibility entry point. Rust domains belong in `src/` and Python compatibility code belongs in `team_loop/`; route ordering in `handlers/request.py` can still shadow dynamic paths.
 - SQLite supports concurrent reads through WAL but serializes writes. Keep databases on local disks, preserve bounded HTTP workers, and run the 100-request concurrency smoke test after connection or transaction changes.
 - `static/app.js` renders HTML strings; missing `escapeHtml()` creates stored-XSS risk.
 - Sessions are persisted as token hashes in SQLite; authentication changes must preserve expiry, revocation, device listing, and login throttling.

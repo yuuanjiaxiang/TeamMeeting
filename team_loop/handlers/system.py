@@ -1,3 +1,6 @@
+from contextlib import closing
+from tempfile import TemporaryDirectory
+
 from ..permissions import *
 from ..atlas_access import is_root as atlas_root, protect_identities
 
@@ -114,244 +117,67 @@ class SystemHandlerMixin:
         except AppError:
             return False
 
+    def archive_source(self, conn, user, kind):
+        sql = (Path(__file__).parents[1] / "archive.sql").read_text(encoding="utf-8")
+        scope = self.organization_context(conn, user)
+        allowed = [module for module in ("meetings", "members", "moments", "morning")
+                   if self.can_view_module(user, module)]
+        return sql, [json.dumps(scope["visible_ids"]), json.dumps(scope["ancestor_ids"]),
+                     (scope["selected"] or {}).get("id"), json.dumps(allowed), kind]
+
     def archive_years(self, user):
-        sources = [
-            ("meetings", "会议", "meetings", "meeting_date", "1=1"),
-            ("meeting_items", "会议议题", "meeting_items", "created_at", "deleted_at IS NULL"),
-            ("team_posts", "团队讨论", "team_posts", "created_at", "deleted_at IS NULL"),
-            ("team_replies", "团队回复", "team_post_replies", "created_at", "deleted_at IS NULL AND post_id IN (SELECT id FROM team_posts WHERE deleted_at IS NULL)"),
-            ("moments", "团队时刻", "team_moments", "event_date", "deleted_at IS NULL"),
-            ("morning", "早例会事项", "morning_items", "item_date", "active=1"),
-        ]
-        allowed = {
-            "meetings": self.can_view_module(user, "meetings"),
-            "meeting_items": self.can_view_module(user, "meetings"),
-            "team_posts": self.can_view_module(user, "members"),
-            "team_replies": self.can_view_module(user, "members"),
-            "moments": self.can_view_module(user, "moments"),
-            "morning": self.can_view_module(user, "morning"),
-        }
-        year_map = {}
+        years = {}
         with connect() as conn:
-            for key, label, table, date_col, where in sources:
-                if not allowed.get(key):
-                    continue
-                rows = conn.execute(
-                    f"""
-                    SELECT substr({date_col}, 1, 4) AS year, COUNT(*) AS count
-                    FROM {table}
-                    WHERE {where} AND {date_col} IS NOT NULL AND length({date_col}) >= 4
-                    GROUP BY substr({date_col}, 1, 4)
-                    """
-                ).fetchall()
-                for row in rows:
-                    year = row["year"]
-                    if not year or not str(year).isdigit():
-                        continue
-                    bucket = year_map.setdefault(year, {"year": year, "total": 0, "types": {}})
-                    bucket["types"][key] = {"label": label, "count": row["count"]}
-                    bucket["total"] += int(row["count"] or 0)
-        return {"years": sorted(year_map.values(), key=lambda item: item["year"], reverse=True)}
+            sql, args = self.archive_source(conn, user, "all")
+            for row in conn.execute(sql + """
+                SELECT substr(date,1,4) AS year,type,type_label,count(*) AS n FROM archive
+                WHERE date GLOB '[0-9][0-9][0-9][0-9]*' GROUP BY year,type ORDER BY year DESC
+            """, args):
+                year = row["year"]
+                bucket = years.setdefault(year, {"year": year, "total": 0, "types": {}})
+                bucket["types"][row["type"]] = {"label": row["type_label"], "count": row["n"]}
+                bucket["total"] += row["n"]
+        return {"years": list(years.values())}
 
     def search_archive(self, user, query):
         keyword = (query.get("keyword") or [""])[0].strip()
         year = (query.get("year") or [""])[0].strip()
-        type_filter = (query.get("type") or ["all"])[0].strip() or "all"
-        limit = min(80, max(10, int((query.get("limit") or ["40"])[0] or 40)))
+        kind = (query.get("type") or ["all"])[0].strip()
+        try:
+            limit = min(80, max(10, int((query.get("limit") or ["40"])[0] or 40)))
+        except ValueError:
+            limit = 40
         if len(keyword) > 80:
             raise AppError(400, "搜索关键词最多 80 个字符")
-        if year and (not year.isdigit() or len(year) != 4):
+        if year and not re.fullmatch(r"[0-9]{4}", year):
             raise AppError(400, "年份格式不正确")
-        allowed_types = {"all", "meetings", "meeting_items", "team_posts", "team_replies", "moments", "morning"}
-        if type_filter not in allowed_types:
-            type_filter = "all"
-        like = f"%{keyword}%"
-        results = []
-
-        def wants(item_type):
-            return type_filter == "all" or type_filter == item_type
-
-        def in_year(column):
-            return f" AND substr({column}, 1, 4)=?" if year else ""
-
-        def add_result(item_type, label, item_id, title, body, item_date, owner="", module=""):
-            text = " ".join([str(title or ""), str(body or ""), str(owner or "")]).strip()
-            if keyword and keyword.lower() not in text.lower():
-                return
-            results.append({
-                "type": item_type,
-                "type_label": label,
-                "id": item_id,
-                "title": title or label,
-                "body": (body or "")[:500],
-                "date": item_date or "",
-                "owner": owner or "",
-                "module": module,
-            })
-
+        if kind not in {"meetings", "meeting_items", "team_posts", "team_replies", "moments", "morning"}:
+            kind = "all"
         with connect() as conn:
-            if wants("meetings") and self.can_view_module(user, "meetings"):
-                params = []
-                where = "1=1"
-                if keyword:
-                    where += " AND (m.title LIKE ? OR COALESCE(m.summary, '') LIKE ?)"
-                    params.extend([like, like])
-                if year:
-                    where += in_year("m.meeting_date")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT m.id, m.title, m.summary, m.meeting_date, u.display_name AS owner
-                    FROM meetings m
-                    LEFT JOIN users u ON u.id = m.created_by
-                    WHERE {where}
-                    ORDER BY m.meeting_date DESC, m.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    add_result("meetings", "会议", row["id"], row["title"], row.get("summary"), row["meeting_date"], row.get("owner"), "meetings")
-
-            if wants("meeting_items") and self.can_view_module(user, "meetings"):
-                params = []
-                where = "i.deleted_at IS NULL"
-                if keyword:
-                    where += " AND (i.title LIKE ? OR COALESCE(i.detail, '') LIKE ? OR COALESCE(i.minutes, '') LIKE ? OR COALESCE(i.open_issues, '') LIKE ? OR COALESCE(i.next_steps, '') LIKE ?)"
-                    params.extend([like, like, like, like, like])
-                if year:
-                    where += in_year("m.meeting_date")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT i.id, i.title, i.detail, i.minutes, i.open_issues, i.next_steps, m.meeting_date, COALESCE(u.display_name, '') AS owner
-                    FROM meeting_items i
-                    JOIN meetings m ON m.id = i.meeting_id
-                    LEFT JOIN users u ON u.id = i.owner_id
-                    WHERE {where}
-                    ORDER BY m.meeting_date DESC, i.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    body = "；".join(filter(None, [row.get("detail"), row.get("minutes"), row.get("open_issues"), row.get("next_steps")]))
-                    add_result("meeting_items", "会议议题", row["id"], row["title"], body, row["meeting_date"], row.get("owner"), "meetings")
-
-            if wants("team_posts") and self.can_view_module(user, "members"):
-                params = []
-                where = "p.deleted_at IS NULL"
-                if keyword:
-                    where += " AND (COALESCE(p.title, '') LIKE ? OR p.content LIKE ? OR COALESCE(p.category, '') LIKE ? OR u.display_name LIKE ?)"
-                    params.extend([like, like, like, like])
-                if year:
-                    where += in_year("p.created_at")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT p.id, p.kind, p.category, p.title, p.content, p.created_at, u.display_name AS owner
-                    FROM team_posts p
-                    JOIN users u ON u.id = p.user_id
-                    WHERE {where}
-                    ORDER BY p.created_at DESC, p.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    add_result("team_posts", "团队讨论", row["id"], row.get("title") or row.get("category") or "讨论主题", row["content"], row["created_at"], row.get("owner"), "members")
-
-            if wants("team_replies") and self.can_view_module(user, "members"):
-                params = []
-                where = "r.deleted_at IS NULL AND p.deleted_at IS NULL"
-                if keyword:
-                    where += " AND (r.content LIKE ? OR u.display_name LIKE ?)"
-                    params.extend([like, like])
-                if year:
-                    where += in_year("r.created_at")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT r.id, r.content, r.created_at, u.display_name AS owner
-                    FROM team_post_replies r
-                    JOIN team_posts p ON p.id = r.post_id
-                    JOIN users u ON u.id = r.user_id
-                    WHERE {where}
-                    ORDER BY r.created_at DESC, r.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    add_result("team_replies", "团队回复", row["id"], "回复", row["content"], row["created_at"], row.get("owner"), "members")
-
-            if wants("moments") and self.can_view_module(user, "moments"):
-                org_where, org_params = self.organization_current_entity_filter(conn, "m.org_unit_id", user)
-                params = list(org_params)
-                where = f"m.deleted_at IS NULL AND {org_where}"
-                if keyword:
-                    where += " AND (m.title LIKE ? OR m.story LIKE ? OR u.display_name LIKE ?)"
-                    params.extend([like, like, like])
-                if year:
-                    where += in_year("m.event_date")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT m.id, m.title, m.story, m.event_date, u.display_name AS owner
-                    FROM team_moments m
-                    JOIN users u ON u.id=m.created_by
-                    WHERE {where}
-                    ORDER BY m.event_date DESC, m.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    add_result("moments", "团队时刻", row["id"], row["title"], row["story"], row["event_date"], row.get("owner"), "moments")
-
-            if wants("morning") and self.can_view_module(user, "morning"):
-                params = []
-                where = "i.active=1"
-                if keyword:
-                    where += " AND (i.title LIKE ? OR COALESCE(i.detail, '') LIKE ? OR COALESCE(i.blocker, '') LIKE ? OR u.display_name LIKE ?)"
-                    params.extend([like, like, like, like])
-                if year:
-                    where += in_year("i.item_date")
-                    params.append(year)
-                rows = rows_to_list(conn.execute(
-                    f"""
-                    SELECT i.id, i.title, i.detail, i.blocker, i.item_date, u.display_name AS owner
-                    FROM morning_items i
-                    JOIN users u ON u.id = i.owner_id
-                    WHERE {where}
-                    ORDER BY i.item_date DESC, i.id DESC
-                    LIMIT ?
-                    """,
-                    [*params, limit],
-                ).fetchall())
-                for row in rows:
-                    body = "；".join(filter(None, [row.get("detail"), row.get("blocker")]))
-                    add_result("morning", "早例会事项", row["id"], row["title"], body, row["item_date"], row.get("owner"), "morning")
-
-        results.sort(key=lambda item: (item.get("date") or "", item.get("id") or 0), reverse=True)
-        return {"results": results[:limit], "keyword": keyword, "year": year, "type": type_filter}
+            sql, args = self.archive_source(conn, user, kind)
+            results = rows_to_list(conn.execute(sql + """
+                SELECT type,type_label,id,title,substr(body,1,500) AS body,date,owner,module FROM archive
+                WHERE (?6='' OR substr(date,1,4)=?6) AND (?7='' OR instr(lower(title||' '||body||' '||owner),lower(?7))>0)
+                ORDER BY date DESC,id DESC LIMIT ?8
+            """, [*args, year, keyword, limit]).fetchall())
+        return {"results": results, "keyword": keyword, "year": year, "type": kind}
 
     def backup_path_from_payload(self):
         data = read_json(self)
         filename = (data.get("filename") or "").strip()
         if not filename or "/" in filename or "\\" in filename or not filename.endswith(".db"):
             raise AppError(400, "备份文件名不合法")
-        file_path = (BACKUP_DIR / filename).resolve()
-        if BACKUP_DIR.resolve() not in file_path.parents or not file_path.exists():
+        file_path = BACKUP_DIR / filename
+        if file_path.is_symlink() or not file_path.is_file() or file_path.samefile(DB_PATH):
             raise AppError(404, "备份文件不存在")
         return filename, file_path
 
     def inspect_backup_file(self, file_path):
-        required_tables = ["users", "members", "meetings", "meeting_items", "team_posts", "morning_items", "backups"]
+        required_tables = json.loads((Path(__file__).parents[1] / "schema_columns.json").read_text(encoding="utf-8"))
         try:
-            with sqlite3.connect(file_path) as conn:
+            with closing(sqlite3.connect(file_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
                 conn.row_factory = sqlite3.Row
-                quick_check = conn.execute("PRAGMA quick_check").fetchone()[0]
+                quick_check = conn.execute("PRAGMA integrity_check").fetchone()[0]
                 if quick_check != "ok":
                     return False, f"完整性检查失败：{quick_check}", {}
                 tables = {
@@ -361,6 +187,14 @@ class SystemHandlerMixin:
                 missing = [table for table in required_tables if table not in tables]
                 if missing:
                     return False, f"缺少关键表：{', '.join(missing)}", {}
+                for name, columns in required_tables.items():
+                    actual = {r[1] for r in conn.execute("SELECT * FROM pragma_table_info(?)", (name,))}
+                    if not actual.issuperset(columns):
+                        return False, f"数据表字段不完整 {name}", {}
+                if conn.execute("PRAGMA foreign_key_check").fetchone():
+                    return False, "备份存在失效的外键关联", {}
+                if not conn.execute("SELECT 1 FROM atlas_authority a JOIN users u ON a.user_id=u.id WHERE a.singleton=1 AND u.active=1 AND u.role='admin'").fetchone():
+                    return False, "根管理员不可用", {}
                 counts = {
                     table: conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
                     for table in required_tables
@@ -410,15 +244,31 @@ class SystemHandlerMixin:
     def restore_backup(self):
         admin = self.require_atlas_root()
         filename, file_path = self.backup_path_from_payload()
-        ok, message, counts = self.inspect_backup_file(file_path)
+        with TemporaryDirectory(dir=BACKUP_DIR) as folder:
+            staged = Path(folder) / "restore.db"
+            try:
+                with closing(sqlite3.connect(file_path.resolve().as_uri() + "?mode=ro", uri=True)) as source, closing(sqlite3.connect(staged)) as dest:
+                    source.backup(dest)
+            except sqlite3.Error as exc:
+                raise AppError(400, "备份无法读取，已取消恢复") from exc
+            return self._restore_staged(staged, filename, file_path, admin)
+
+    def _restore_staged(self, staged, filename, file_path, admin):
+        ok, message, counts = self.inspect_backup_file(staged)
         self.update_backup_check_result(filename, ok, message, counts)
         if not ok:
             raise AppError(400, f"备份校验未通过，已取消恢复：{message}")
+        with closing(sqlite3.connect(staged)) as copy, copy:
+            if not copy.execute("SELECT 1 FROM atlas_authority WHERE singleton=1 AND user_id=?", (admin["id"],)).fetchone():
+                raise AppError(400, "备份的根管理员与当前账号不一致")
+            copy.execute("UPDATE auth_sessions SET revoked_at=? WHERE revoked_at IS NULL", (now_iso(),))
+            copy.execute("DELETE FROM sso_login_states")
         pre_restore = create_database_backup(kind="manual", user_id=admin["id"])
+        if not pre_restore:
+            raise AppError(500, "恢复前备份未生成，已取消恢复")
         try:
-            with sqlite3.connect(file_path) as source, sqlite3.connect(DB_PATH) as dest:
+            with closing(sqlite3.connect(staged.resolve().as_uri() + "?mode=ro", uri=True)) as source, closing(sqlite3.connect(DB_PATH.resolve().as_uri() + "?mode=rw", uri=True)) as dest:
                 source.backup(dest)
-            init_db()
             restore_message = f"已恢复到备份 {filename}；恢复前备份：{pre_restore['filename'] if pre_restore else '未生成'}"
             with connect() as conn:
                 conn.execute(
@@ -463,7 +313,9 @@ class SystemHandlerMixin:
                     self.client_address[0],
                 )
             raise AppError(500, f"恢复失败：{exc}") from exc
-        return {"message": restore_message, "backups": self.list_backups(), "pre_restore": pre_restore}
+        # The restore revoked every session, including this request's. Use the
+        # authorization already checked before the restore to finish the reply.
+        return {"message": restore_message, "backups": self._backup_rows(), "pre_restore": pre_restore}
 
     def list_settings(self):
         self.require_admin()
@@ -718,6 +570,9 @@ class SystemHandlerMixin:
 
     def list_backups(self):
         self.require_admin()
+        return self._backup_rows()
+
+    def _backup_rows(self):
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         with connect() as conn:
             rows = rows_to_list(
