@@ -40,6 +40,7 @@ Use these references conditionally:
 - Target desktop only. Verify eight member columns at 2560x1440 and six at 1920x1080, with equal heights and aligned actions at 100% zoom. Reflow down to a 1024px window (1000px layout minimum plus scrollbar) without global zoom or clipping.
 
 - Keep operational pages compact, scannable, and task-focused.
+- For the process start dialog, keep the compact tree as the only scrolling preview. Scope badge styles to the actual badge, not all descendant spans. At 1280x720 check all nine sample steps, branch labels and the start action; verify larger trees scroll locally.
 - Follow the [project UI principles](../../README.md#项目基本原则) when designing or reviewing interactions. Use Tooltip for optional explanations, Toast for brief results, Alert for persistent notices or errors, Modal for a required decision, and Popconfirm for a lightweight confirmation beside its trigger.
 - Use a dialog for a short, self-contained task, a drawer when users need to compare with the original view, and a dedicated page for a complex independent workflow. Check that essential information stays visible, feedback is not duplicated, and confirmations explain the consequences and offer cancellation.
 - Use event delegation for dynamically rendered controls.
@@ -82,7 +83,8 @@ Use these references conditionally:
 - Keep follow-up reads in `handlers/followup.py`: merge carryover chains at the cutoff date, distinguish real edits from automatic inheritance, and exclude completed work from pending-risk counts. Preserve list drafts and their original optimistic version across filtering or refresh; never force-save a stale draft.
 - Never commit or manually overwrite files under `data/`.
 - Never test destructive migrations against the production database.
-- Generate large preview data only with `scripts/seed_scale_mock.py` after Gray deployment. Keep its gray-only path guard, SQLite backup, `[MOCK]` ownership markers, repeatable cleanup, single transaction, and post-write integrity checks intact.
+- Generate large preview data with `scripts/seed_scale_mock.py` after Gray deployment. Keep its gray-only path guard, SQLite backup, `[MOCK]` ownership markers, repeatable cleanup, single transaction, and post-write integrity checks intact.
+- For releases and four maps on a disposable 100-person demo only, follow `docs/DEVELOPMENT.md` section 11. Run `scripts/seed_scale_modules.py --database <gray.db>` in memory before using `--apply`. Preserve existing main nodes and grants; never clear records to bypass the duplicate guard. Verify B-F01 across B, C and 2B and all four maps in the selected team.
 
 ### Cross-module behavior
 

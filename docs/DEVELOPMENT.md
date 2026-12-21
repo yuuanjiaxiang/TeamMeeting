@@ -344,6 +344,20 @@ python scripts\seed_scale_mock.py --target-users 100 --seed 20260811
 ```
 
 Mock 账号仅用于灰度体验，禁止把灰度数据库、`mock_backups/` 或统一测试密码提交到 Git，也禁止将生成后的灰度库提升或复制为正式数据库。重新执行 `deploy.ps1 -Action Gray` 会从正式库重新制作灰度快照，因此会清除此前生成的 Mock 数据；需要体验时应在灰度部署完成后最后执行本脚本。
+
+### 补充版本管理与四张地图
+
+仅用于从初始演示库生成的独立灰度环境。先用上面的脚本补足 100 人，确认只有初始演示账号和 98 个 Mock 账号活跃、每个团队至少有 10 位在册成员，且初始管理员为地图根管理员。指定实际使用的灰度库，例如：
+
+```powershell
+python scripts/seed_scale_modules.py --database data/deploy/gray/weekly_team_gray.db
+python scripts/seed_scale_modules.py --database data/deploy/gray/weekly_team_gray.db --apply
+```
+
+第一条只在内存副本试跑。第二条先备份再用单个事务写入，不修改白名单。已有地图记录、非 `main` 主干、特性、工单或版本日历标记时会拒绝执行。原 `main` 节点保留，不要为重跑脚本删除业务记录。
+
+验收时搜索 `B-F01`：B / V12 已随包，C / V12 已合入但未随包，2B / V13 计划合入。用有权限的账号打开四张地图，检查本层的 2 个目标、6 个项目、5 个岗位、每人 4 次评估及近 6 个月的团队活动。
+
 # 性能与模块边界更新
 
 2026-10-05：页面按模块注册和加载、请求调度、分页及新模块接入约束见 [PERFORMANCE.md](PERFORMANCE.md)。排班明细位于 `static/shift-workspace.js` / `.css`，讨论分页位于 `src/forum.rs`，缓存和后台维护位于 `src/assets.rs` 与 `src/main.rs`。新增功能优先在所属模块中实现；现存公共入口中的旧逻辑尚未全部迁出。

@@ -8780,7 +8780,6 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 }
 
 .process-template-steps > div span,
-.process-start-checklist-preview > div span,
 .process-template-item-order {
   display: grid;
   width: 22px;
@@ -9433,7 +9432,22 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 }
 
 .process-start-modal-card {
-  width: min(590px, calc(100vw - 24px));
+  width: min(940px, 100%);
+  min-width: 0;
+}
+
+.process-start-form {
+  grid-template-columns: minmax(0, 2fr) minmax(170px, 1fr);
+}
+
+.process-start-form > label {
+  min-width: 0;
+}
+
+.process-start-form > div {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .process-start-template {
@@ -9447,32 +9461,6 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 .process-start-template span {
   color: var(--muted);
   font-size: 11px;
-}
-
-.process-start-checklist-preview {
-  display: grid;
-  max-height: 280px;
-  gap: 5px;
-  overflow-y: auto;
-}
-
-.process-start-checklist-preview > div {
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.process-start-checklist-preview strong {
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.process-start-checklist-preview small {
-  color: #3154d8;
-  font-size: 10px;
 }
 
 .process-flow-scroll {
@@ -9684,6 +9672,61 @@ body[data-theme] .org-tree-node.active .org-tree-select {
 .process-flow-scroll.is-compact .process-flow-node {
   width: 150px;
   min-height: 56px;
+}
+
+/* One scroll surface for the entire preview, including wide parallel branches. */
+.process-start-checklist-preview .process-flow-scroll.is-compact {
+  max-height: clamp(160px, calc(100dvh - 346px), 64dvh);
+  overscroll-behavior: contain;
+}
+
+.process-start-checklist-preview .is-compact .process-flow-node {
+  width: 208px;
+  min-height: 42px;
+  padding: 8px;
+  gap: 6px;
+  align-items: center;
+  cursor: default;
+}
+
+.process-start-checklist-preview .process-flow-node-copy {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.process-start-checklist-preview .process-flow-node-copy strong {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.process-start-checklist-preview .process-flow-node-copy em {
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.process-start-checklist-preview .is-optional em {
+  color: #586477;
+}
+
+.process-start-checklist-preview .process-flow-tree > ul > li::before,
+.process-start-checklist-preview .process-flow-tree > ul > li::after {
+  display: none;
+}
+
+.process-start-checklist-preview .process-flow-tree ul ul,
+.process-start-checklist-preview .process-flow-tree ul ul > li {
+  padding-top: 8px;
+}
+
+.process-start-checklist-preview .process-flow-tree ul ul::before,
+.process-start-checklist-preview .process-flow-tree li::before,
+.process-start-checklist-preview .process-flow-tree li::after {
+  height: 8px;
+}
+
+.process-start-checklist-preview .process-flow-tree ul ul:has(> li:only-child)::before {
+  height: 16px;
 }
 
 .process-flow-empty {
