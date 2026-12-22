@@ -48,6 +48,16 @@ def calendar(db, org, query):
         result.update(years=years, year=params["year"])
         where += f" AND substr({DATE},1,4)=:year"
         feature_where += " AND substr(r.feature_test_plan,1,4)=:year"
+    if query.get("graph") == "1":
+        # Forks are independent of feature transfer dates. Keep target links outside this window.
+        result["forks"] = rows_to_list(db.execute(f"""SELECT f.id AS feature,f.code,f.name,f.branch,f.origin,f.forked_at,
+            r.id AS route,r.target,r.plan,r.merged,r.confirmed,r.feature_test_plan,v.code AS revision,
+            t.trunk,t.version AS main_version,coalesce(t.test_plan,t.tested,t.packed,t.pack_plan) AS target_stamp
+            FROM rel_node n JOIN rel_feature f ON f.org=n.org AND f.origin=n.id
+            LEFT JOIN rel_revision v ON v.org=f.org AND v.feature=f.id
+            LEFT JOIN rel_route r ON r.org=v.org AND r.revision=v.id
+            LEFT JOIN rel_node t ON t.org=r.org AND t.id=r.target
+            WHERE {where} ORDER BY n.id,f.code,r.id""", params))
     result["trunks"] = rows_to_list(db.execute(
         "SELECT code,name,inherit_from FROM rel_trunk WHERE org=? ORDER BY code", (org,)))
     result["feature_plans"] = rows_to_list(db.execute(f"""SELECT r.id AS route,r.target,

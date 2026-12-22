@@ -128,6 +128,42 @@ assert.match(outside,/stroke-dasharray/);
 assert.match(outside,/来自 B · V3/);
 assert.doesNotMatch(outside,/data-node="3"|undefined|NaN/);
 
+// Three real forks, only one transfer date. Multiple destinations share a line.
+const origin = {...record(11,"B","2026-12-20 09:00"),branches:4};
+const trunkNodes = [origin, record(12,"B","2027-01-04 09:00"),record(13,"A","2027-01-04 09:00")];
+const fork = {feature:21,code:"B-F01",branch:"fix/alert",name:"<去重>",origin:11,forked_at:"2026-12-22 08:00"};
+const delivered = {...fork,route:31,target:12,trunk:"B",main_version:"V12",merged:"2027-01-03 10:00"};
+const forks = [delivered, {...fork,route:32,target:13,trunk:"A",main_version:"V13",target_stamp:"2027-01-04 09:00",plan:"2027-01-02 10:00"},
+  {...delivered,feature:22,route:33,code:"B-F04"}, {...fork,feature:23,code:"B-F05",forked_at:null}];
+const network = {nodes:trunkNodes,trunks:data.trunks,forks,feature_plans:[
+  {...delivered,origin_trunk:"B",origin_version:"V11",stamp:"2026-12-28 10:00",version:"F1"}
+]};
+const connected = withFeaturePlans(normalizeCalendar(network,range,""));
+const diagram = timeline(connected,11,range,today,e,1200);
+assert.equal(diagram.match(/class="rl-fork-node"/g).length,3);
+assert.equal(diagram.match(/data-fork="/g).length,3);
+assert.equal(diagram.match(/data-return="/g).length,3);
+assert.equal(diagram.match(/data-return="\d+" data-owner="21"/g).length,2);
+assert.match(diagram,/data-return="32"[^>]*>\s*<path [^>]+stroke-dasharray/);
+assert.match(diagram,/B V11 的 3 个特性分支/);
+assert.match(diagram,/未设目标/);
+assert.doesNotMatch(diagram,/<去重>|undefined|NaN/);
+const routes = layout(connected,range,1200);
+const branchRows = [-21,-22,-23].map(id=>routes.lanes.get(id).y);
+assert.equal(new Set(branchRows).size,3);
+assert.ok(branchRows.every(y=>y>routes.lanes.get("B").y));
+assert.deepEqual(routes.lanes.get(-21).targets.map(t=>t.y),[routes.lanes.get("B").y,routes.lanes.get("A").y]);
+assert.equal(routes.lanes.get(-23).targets.length,0);
+const filteredGraph = timeline(withFeaturePlans(normalizeCalendar(network,range,"B")),11,range,today,e);
+assert.match(filteredGraph,/data-jump="13"/);
+assert.doesNotMatch(filteredGraph,/data-node="13"|NaN|undefined/);
+const receiving = normalizeCalendar({...network,feature_plans:[{
+  ...forks[1],origin_trunk:"B",origin_version:"V11",stamp:"2026-12-28 10:00",version:"F1"
+}]},range,"A");
+const receivingHtml = timeline(withFeaturePlans(receiving),13,range,today,e);
+assert.match(receivingHtml,/data-return="32"/);
+assert.doesNotMatch(receivingHtml,/data-fork=|data-node="11"|NaN|undefined/);
+
 const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
 const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>
   record(i*22+j,code,shiftDay(today,3*j-30)+" 09:00")));

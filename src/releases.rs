@@ -225,6 +225,19 @@ fn calendar(ctx: &Ctx) -> Result<Value> {
         out["years"] = json!(years);
     }
     let args = params![org, trunk, from, to];
+    // A feature can be forked and merged without its own transfer schedule.
+    // Scope by the visible source, retaining all targets (including other trunks).
+    if call.q("graph") == "1" {
+        out["forks"] = json!(rows(db, &format!("SELECT f.id AS feature,f.code,f.name,f.branch,f.origin,f.forked_at,
+            r.id AS route,r.target,r.plan,r.merged,r.confirmed,r.feature_test_plan,v.code AS revision,
+            t.trunk,t.version AS main_version,coalesce(t.test_plan,t.tested,t.packed,t.pack_plan) AS target_stamp
+            FROM rel_node n JOIN rel_feature f ON f.org=n.org AND f.origin=n.id
+            LEFT JOIN rel_revision v ON v.org=f.org AND v.feature=f.id
+            LEFT JOIN rel_route r ON r.org=v.org AND r.revision=v.id
+            LEFT JOIN rel_node t ON t.org=r.org AND t.id=r.target
+            WHERE n.org=?1 AND (?2='' OR n.trunk=?2) AND {STAMP} BETWEEN ?3 AND ?4
+            ORDER BY n.id,f.code,r.id"), args)?);
+    }
     out["feature_plans"]=json!(rows(db,&format!("SELECT r.id AS route,r.target,r.feature_test_plan AS stamp,v.code AS version,
         f.id AS feature,f.branch,n.trunk,f.forked_at,r.plan,r.merged,r.confirmed,f.origin,o.trunk AS origin_trunk,
         o.version AS origin_version,o.code AS origin_code,coalesce(o.test_plan,o.tested,o.packed,o.pack_plan) AS origin_stamp,

@@ -15,6 +15,8 @@ Read `docs/BRANCHES.md` before branch changes or deployment. `main` excludes the
 
 ## Start every task
 
+For release graph work, keep the Rust and Python `calendar?graph=1` queries aligned. Draw one lane per source feature even when it has no transfer plan or target. Route each merge to its own target ID; never treat a transfer, a merge and package confirmation as the same event. Check B/V11 (three lanes, B-F01 has three targets), target-only filters, and unscheduled creation with `node scripts/release_timeline_test.mjs` and `python scripts/releases_smoke_test.py`.
+
 1. Read `README.md` and the relevant file under `docs/`.
 2. Read `references/project-map.md` for module ownership and high-risk boundaries.
 3. Run `git status -sb`; preserve unrelated worktree changes.

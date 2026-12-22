@@ -1,5 +1,5 @@
 import { confirmAction } from "./ui.js";
-import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261217-edit";
+import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261222-forks";
 import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
@@ -83,12 +83,24 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
         <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
-        <small class="rl-count"></small><small class="rl-hint">左右拖动查看前后版本</small>
+        <small class="rl-count"></small><small class="rl-key" hidden><i></i>已合入<i></i>计划合入</small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
       </section><section class="rl-detail"></section><dialog></dialog>`;
     $("dialog").addEventListener("cancel", ev => { ev.preventDefault(); close(); });
-    unbindTimeline = bindTimeline($(".rl-view"), delta => {
+    const view = $(".rl-view");
+    function highlight(ev) {
+      const fork = ev.target.closest(".rl-fork-node");
+      if (!fork || fork.contains(ev.relatedTarget)) return;
+      const active = ev.type==="pointerover" || ev.type==="focusin";
+      const svg = view.querySelector(".rl-forks");
+      svg.classList.toggle("is-tracing",active);
+      for (const path of svg.children) {
+        path.classList.toggle("is-active",active && (path.dataset.fork || path.dataset.owner)===fork.dataset.featureId);
+      }
+    }
+    for (const event of ["pointerover","pointerout","focusin","focusout"]) view.addEventListener(event,highlight);
+    unbindTimeline = bindTimeline(view, delta => {
       if (calendar && team === context()) load(shiftDay(center,delta),null,Math.sign(delta)).catch(error);
     }, () => { if (calendar && node) draw(node.id); },
     (code,day) => openPreset(code,day).catch(error));
@@ -185,7 +197,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-span]").value = String(days);
     let data;
     try {
-      const response = await api(base+"calendar?"+query({...range, trunk}));
+      const response = await api(base+"calendar?"+query({...range, trunk, graph:1}));
       if (!alive(id)) return;
       data = normalizeCalendar(response,range,trunk);
     } catch (err) {
@@ -205,7 +217,11 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-team-trunks]").innerHTML = trunkButton(data.team,canImport(),e);
     $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+data.trunks.map(t=>
       `<option value="${e(t.code)}" ${t.code===trunk?"selected":""}>${e(t.code)}${t.inherit_from?" · 继承":""}</option>`).join("");
-    $(".rl-count").textContent = data.feature_plans.length
+    const branchCount = calendar.trunks.filter(t=>t.feature).length;
+    $(".rl-key").hidden = !calendar.trunks.some(t=>t.routes?.length);
+    $(".rl-count").textContent = data.forks && branchCount
+      ? `主干版本 ${data.nodes.length} · 特性分支 ${branchCount}`
+      : data.feature_plans.length
       ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
       : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
     const anchor = Date.parse(center);
@@ -232,6 +248,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   async function expand(btn) {
     const g = generation;
     const origin = calendar.nodes.find(n=>n.id === +btn.dataset.branches);
+    if (origin.forkCount) {
+      show(label(origin)+" · 拉出的特性分支", `<div class="rl-twigs">${origin.forks.map(({fork:f,routes}) =>
+        `<button data-feature-id="${f.feature}"><b>${featureLabel(f)}</b>
+          <small>${e(f.branch)} · 拉出 ${e(f.forked_at || "待补录")}</small>
+          ${routes.map(r=>`<small>${e(r.trunk)} · ${e(r.main_version)} · ${r.merged?"已合入 "+date(r.merged):"计划合入 "+date(r.plan)}</small>`).join("")}
+        </button>`).join("")}</div>`);
+      return;
+    }
     btn.disabled = true;
     try {
       const data = await api(base+"branches?"+query({id:origin.id}));
@@ -294,7 +318,13 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     requireLists(data,"随包清单","groups","items");
     if (data.serial !== calendar.serial) return load();
     const { groups, counts, items, size } = data;
-    if (!groups.length) { $(".rl-list").innerHTML = '<p class="rl-none">该版本暂无关联的交付记录</p>'; return; }
+    if (!groups.length) {
+      $(".rl-list").innerHTML = node.forkCount
+        ? `<div class="rl-wrap rl-origin-list"><strong>拉出的特性 · ${node.forkCount}</strong>${node.forks.map(({fork:f}) =>
+          `<button data-feature-id="${f.feature}">${featureLabel(f)}</button>`).join("")}</div>`
+        : '<p class="rl-none">该版本暂无关联的交付记录</p>';
+      return;
+    }
     const all = {plan:node.planned,actual:node.actual,missing:node.missing};
     const selected = groups.find(x => x.subsystem === sub) || all;
     const total = selected[scope], pages = Math.max(1,Math.ceil(total/size));
@@ -529,13 +559,23 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       const day = op==="preset" ? body.rows[0].time.slice(0,10) : body.day;
       return loadYear(day ? Number(day.slice(0,4)) : year,day);
     }
-    if (op === "fork" || op === "target" || op === "origin") {
+    if (op === "fork") {
+      // A newly forked feature may have no transfer date or a later transfer window.
+      await load(center,result.origin);
+      if (!alive(g+1)) return;
+      const fork = $(`.rl-fork-node[data-feature-id="${result.feature}"]`);
+      if (!fork) return trace(null,result.feature);
+      fork.scrollIntoView({block:"nearest",inline:"nearest"});
+      fork.focus({preventScroll:true});
+      return;
+    }
+    if (op === "target" || op === "origin") {
       const day = (result.stamp || body.time || "").slice(0,10);
       const scheduled = day && result.route;
       if (op === "target" && trunk) trunk = "";
       const outside = day && (day < calendar.range.from || day > calendar.range.to);
       await load(outside ? day : center, scheduled ? -result.route : result.origin);
-      if (!alive(g+1) || (op === "fork" && scheduled)) return;
+      if (!alive(g+1)) return;
       const route = result.route || current;
       return route ? trace(route) : trace(null,result.feature);
     }
@@ -585,7 +625,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (d.locate) return load(d.locate);
     if (d.branches) return expand(btn);
     if (d.featureId) return trace(null, +d.featureId);
-    if ("node" in d) return selectNode(calendar.nodes.find(n => n.id === +d.node));
+    if ("node" in d) {
+      const next = calendar.nodes.find(n => n.id === +d.node);
+      if (next.forkCount) {
+        const view = $(".rl-view");
+        view.scrollTop += btn.getBoundingClientRect().top-view.getBoundingClientRect().top-54;
+      }
+      return selectNode(next);
+    }
     if ("sub" in d) { sub = d.sub; page = 1; return list(); }
     if ("scope" in d) { scope = d.scope; page = 1; return list(); }
     if (d.pageNo) { page = +d.pageNo; return list(); }

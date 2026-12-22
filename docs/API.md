@@ -288,7 +288,8 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | GET template?kind=details | 六工作表模板，特性表末列为实际拉出；通过 plan 预览及确认导入 |
 | GET calendar?from=2026-12-01&to=2027-01-15&trunk=B | 首尾日均计入，时段 1 到 168 天，trunk 可省略。返回主干列表 trunks、主干节点 nodes、特性排期 feature_plans、两类排期共同的前后最近日期 previous / next 和验证策略。两类版本各自按 stamp 筛选，特性可按来源或目标主干筛选；origin_stamp / target_stamp 为排期定位时间，不是实际拉出或合入时间 |
 | GET calendar?year=2026 | 年度查询同样返回当前团队的分支列表 trunks，按两类版本各自的 stamp 所在年筛选 nodes 和 feature_plans。没有记录时返回空数组 |
-| GET branches?id=节点ID | 当前团队从该节点拉出或排期至该节点的特性。已排期的关联同时返回 route、revision、feature_test_plan。同一特性多个版本分行显示，日历的 branches 按特性去重 |
+| GET calendar?from=2026-11-01&to=2027-01-15&graph=1 | 附加 forks：按可见来源版本取本团队特性，含未排期特性及跨时段、跨主干目标。按 feature 聚合为分支，每个非空 route 是独立的目标记录；无目标时 route 为空。实际拉出用 forked_at，合入用 plan / merged，随包用 confirmed。按日期筛选的 feature_plans 不变。 |
+| GET branches?id=节点ID | 当前团队从该节点拉出或排期至该节点的特性。已排期的关联同时返回 route、revision、feature_test_plan。同一特性多个版本分行显示，日历的 branches 按特性去重；图上拉出数量则按 forks 的 origin 和 feature 去重。 |
 | GET package?id=节点ID&scope=plan&sub=子系统&page=1 | plan / actual / missing，子系统和页码可选，每页 12 条，工单数按范围去重 |
 | GET search?q=关键字 | 跨年查节点、分支、子系统版本、SR 与问题单 |
 | GET trace?id=交付记录ID 或 trace?feature=特性ID | 单个特性及其目标列表；指定交付记录另含该目标的工单、其他关联和 pairs，sr_link 与 issue_link 分别对应 links 内的记录 ID |

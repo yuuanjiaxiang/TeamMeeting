@@ -41,12 +41,14 @@ export function normalizeCalendar(data, range, trunk) {
   };
   const nodes = data.nodes.filter(visible);
   const feature_plans = plans.filter(visible);
-  return {...data, nodes, feature_plans, trunks:[...branches.values()], previous, next,
+  const origins = new Set(nodes.map(n=>n.id));
+  const forks = data.forks?.filter(f=>origins.has(f.origin));
+  return {...data, nodes, feature_plans, forks, trunks:[...branches.values()], previous, next,
     methods:Array.isArray(data.methods) ? data.methods : []};
 }
 
 const colors = ["#0883ca", "#8050d6", "#008c7c", "#d77724", "#4157d5", "#c34379"];
-const shortDate = day => day.slice(5).replace("-","/");
+const shortDate = day => day.slice(5,10).replace("-","/");
 const distance = (a,b) => (Date.parse(b)-Date.parse(a))/86400000;
 const branchIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
   <circle cx="6" cy="18" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="6" cy="6" r="2.6"/>
@@ -55,14 +57,30 @@ const branchIcon = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stro
 // Calendar nodes keep their positive package IDs. Negative IDs only identify
 // feature deliveries in the view and must never be sent to the package API.
 export function withFeaturePlans(data) {
-  if (!data.feature_plans?.length) return data;
+  if (!data.feature_plans?.length && !data.forks) return data;
   const lanes = new Map();
-  const features = data.feature_plans.map(plan => {
-    lanes.set(plan.feature,{code:-plan.feature, name:plan.branch, feature:true,
+  const origins = new Map(data.nodes.map(n=>[n.id,{...n, forks:[]}]));
+  // One branch per feature, not per revision, transfer date or target package.
+  for (const f of data.forks || []) {
+    const source = origins.get(f.origin);
+    if (!source) continue;
+    if (!lanes.has(f.feature)) {
+      const lane = {code:-f.feature, name:f.branch, feature:true, fork:f, routes:[],
+        origin:f.origin, origin_trunk:source.trunk, origin_version:source.version};
+      lanes.set(f.feature,lane);
+      source.forks.push(lane);
+    }
+    if (f.route) lanes.get(f.feature).routes.push(f);
+  }
+  const features = (data.feature_plans || []).map(plan => {
+    if (!lanes.has(plan.feature)) lanes.set(plan.feature,{code:-plan.feature, name:plan.branch, feature:true, routes:[],
       origin:plan.origin, origin_trunk:plan.origin_trunk, origin_version:plan.origin_version});
+    const lane = lanes.get(plan.feature);
+    if (!lane.fork) lane.routes.push(plan);
     return {...plan, id:-plan.route, lane:-plan.feature, test_plan:plan.stamp};
   });
-  return {...data, trunks:[...data.trunks,...lanes.values()], nodes:[...data.nodes,...features]};
+  if (data.forks) for (const n of origins.values()) n.forkCount = n.forks.length;
+  return {...data, trunks:[...data.trunks,...lanes.values()], nodes:[...origins.values(),...features]};
 }
 
 // Preserve the calendar spacing, expanding only crowded dates. Parallel releases
@@ -80,12 +98,12 @@ export function layout(data, range, width) {
   }
   // Colors belong to the catalog, not the subset in the current date range.
   const trunks = data.trunks.map((t,i) => ({...t, color:colors[i%colors.length]}))
-    .filter(t => active.has(t.code));
+    .filter(t => t.fork || active.has(t.code));
   const primary = trunks.filter(t=>!t.feature);
   const named = primary.filter(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
   const main = primary.length === 1 ? primary[0] : named.length === 1 ? named[0] : null;
   const others = primary.filter(t => t !== main);
-  const features = data.nodes.some(n => n.branches);
+  const features = data.nodes.some(n => n.branches || n.forks?.length);
   const pitch = features ? 110 : 98;
   const top = features ? 90 : 65;
   const split = Math.ceil(others.length/2);
@@ -105,12 +123,14 @@ export function layout(data, range, width) {
     }
   }
   for (const group of children.values()) rows.push(...group);
-  const mid = top + rows.indexOf(main)*pitch;
-  const height = top + (rows.length-1)*pitch + 76;
+  let mid, y = top;
   const lanes = new Map();
   rows.forEach((lane,i) => {
-    if (lane) lanes.set(lane.code,{...lane, y:top+i*pitch});
+    if (lane === main) mid = y;
+    if (lane) lanes.set(lane.code,{...lane,y});
+    y += lane?.fork && rows[i+1]?.fork ? 82 : pitch;
   });
+  const height = y-pitch+76;
 
   const span = Math.max(1,distance(range.from,range.to));
   const left = 235, right = 90;
@@ -121,7 +141,8 @@ export function layout(data, range, width) {
   let slots = 0;
   for (const day of [...dates.keys()].sort()) {
     const groups = [...dates.get(day).values()];
-    const count = Math.max(...groups.map(builds=>builds.length));
+    // Reserve a non-date slot for a fork, even when no transfer was scheduled.
+    const count = Math.max(...groups.map(builds=>builds.reduce((n,b)=>n+(b.forks?.length ? 2 : 1),0)));
     days.push({day, groups, count});
     slots += count;
   }
@@ -138,7 +159,12 @@ export function layout(data, range, width) {
     column.last = x+(count-1)*gap;
     for (const builds of groups) {
       builds.sort((a,b) => a.stamp.localeCompare(b.stamp) || a.id-b.id);
-      builds.forEach((n,i) => events.push({n, x:x+i*gap, lane:lanes.get(n.lane ?? n.trunk)}));
+      let cursor = x;
+      for (const n of builds) {
+        events.push({n, x:cursor, lane:lanes.get(n.lane ?? n.trunk)});
+        for (const child of n.forks || []) lanes.get(child.code).x = cursor+gap;
+        cursor += n.forks?.length ? 2*gap : gap;
+      }
     }
     next = x + count*gap;
     slots -= count;
@@ -150,7 +176,33 @@ export function layout(data, range, width) {
     if (b.day===day) return b.x;
     return a.last+(b.x-a.last)*distance(a.day,day)/distance(a.day,b.day);
   };
-  return {main, lanes, mid, top, pitch, height, events, days, dayX, scale:extent/span, width:left+extent+right};
+  const parents = new Map(events.filter(item=>!item.lane.feature).map(item=>[item.n.id,item]));
+  let widthEnd = left+extent;
+  const returns = new Map();
+  for (const lane of lanes.values()) {
+    if (!lane.routes) continue;
+    let edge = left+extent;
+    lane.targets = lane.routes.filter(r=>lane.fork || parents.has(r.target)).map(route => {
+      const target = parents.get(route.target);
+      if (target) {
+        const link = {route, x:target.x, y:target.lane.y, from:lane.y};
+        if (!returns.has(target.x)) returns.set(target.x,[]);
+        returns.get(target.x).push(link);
+        return link;
+      }
+      edge += gap;
+      widthEnd = Math.max(widthEnd,edge);
+      return {route, x:edge, y:lane.y, outside:true};
+    });
+  }
+  // Spread return paths over the gap between time columns, including links
+  // to different trunks on the same date.
+  for (const group of returns.values()) {
+    group.sort((a,b)=>Math.abs(a.y-a.from)-Math.abs(b.y-b.from));
+    const step = Math.min(10,34/Math.max(1,group.length-1));
+    group.forEach((link,i)=>{ link.offset=75+step*((group.length-1)/2-i); });
+  }
+  return {main, lanes, parents, mid, top, pitch, height, events, days, dayX, scale:extent/span, width:widthEnd+right};
 }
 
 // Use the actual column positions, not a uniform scale: one date may occupy several slots.
@@ -173,12 +225,12 @@ function insertionTracks(graph, range, e) {
   </div>`;
 }
 
-function forkPaths({events,width,height}) {
-  const parents = new Map(), paths = new Map();
+function forkPaths({events,lanes,parents,width,height}) {
+  const paths = new Map();
+  for (const lane of lanes.values()) if (lane.fork) paths.set(lane,[]);
   for (const event of events) {
-    const {n, lane} = event;
-    if (!lane.feature) parents.set(n.id,event);
-    else {
+    const {lane} = event;
+    if (lane.feature) {
       if (!paths.has(lane)) paths.set(lane,[]);
       paths.get(lane).push(event);
     }
@@ -189,6 +241,33 @@ function forkPaths({events,width,height}) {
     const source = parents.get(lane.origin);
     const first = points[0], last = points.at(-1);
     const y = lane.y;
+    const scheduled = new Map(points.map(p=>[p.n.route,p.x]));
+    for (const {route,x:tx,y:ty,outside,offset=75} of lane.targets || []) {
+      const start = scheduled.get(route.route) ?? lane.x;
+      const sign = tx < start || (tx === start && tx>width-100) ? -1 : 1;
+      const dy = Math.sign(ty-y);
+      const bend = tx - sign*offset;
+      const end = tx - sign*(outside ? 64 : 17);
+      const d = outside ? `M${start} ${y} H${end}`
+        : `M${start} ${y} H${bend-sign*18} Q${bend} ${y} ${bend} ${y+dy*18} V${ty-dy*20} Q${bend} ${ty} ${bend+sign*20} ${ty} H${end}`;
+      const tip = outside
+        ? `M${end-sign*9} ${ty-5} L${end} ${ty} L${end-sign*9} ${ty+5}`
+        : `M${bend-4} ${y+dy*31} l4 ${dy*8} l4 ${-dy*8}`;
+      lines.push(`<g data-return="${route.route}" data-owner="${route.feature}" stroke="${lane.color}">
+        <path d="${d}"${route.merged ? "" : ' stroke-dasharray="6 5"'}/>
+        <path d="${tip}" stroke-linejoin="round"/></g>`);
+    }
+    if (lane.fork) {
+      const {x, lane:parent} = source;
+      const sy = parent.y;
+      const rail = x+Math.max(50,84-(y-sy)/10);
+      const stem = `M${x} ${sy} C${rail} ${sy} ${rail} ${sy} ${rail} ${sy+28} V${y-20} Q${rail} ${y} ${rail+20} ${y} H${lane.x}`;
+      lines.push(`<path d="${stem}" stroke="${lane.color}" data-fork="${lane.fork.feature}"/>`);
+      for (const point of points) {
+        lines.push(`<path d="M${lane.x} ${y} H${point.x}" data-owner="${lane.fork.feature}" stroke="${lane.color}"/>`);
+      }
+      continue;
+    }
     let d;
     if (source && source.lane.code === lane.origin_trunk) {
       // Leave the source towards the gap between date columns. The dogleg
@@ -224,6 +303,7 @@ function tracks(graph) {
 }
 
 function version({n, x, lane}, selected, e) {
+  const branches = n.forkCount ?? n.branches;
   const status = n.status || (n.tested ? "已转测" : n.packed ? "已出包" : "计划中");
   const when = n.test_plan ? "预计转测" : n.tested ? "实际转测" : n.packed ? "实际出包" : "计划出包";
   const count = n.planned || n.actual ? ` · 随包 ${n.actual} / 计划 ${n.planned}` : "";
@@ -238,9 +318,27 @@ function version({n, x, lane}, selected, e) {
         : `<b>${e(n.version)}</b>`}
       <small>${e(shortDate(n.stamp.slice(0,10)))} · ${e(n.stamp.slice(11,16))}</small>
     </button>
-    ${n.branches ? `<button class="rl-children" data-branches="${n.id}" aria-haspopup="dialog"
-      aria-label="${e(n.trunk+" "+n.version)} 的 ${n.branches} 个特性分支">${branchIcon}${n.branches} 个特性分支</button>` : ""}
+    ${branches ? `<button class="rl-children" data-branches="${n.id}" aria-haspopup="dialog"
+      aria-label="${e(n.trunk+" "+n.version)} 的 ${branches} 个特性分支">${branchIcon}${branches} 个特性分支</button>` : ""}
   </div>`;
+}
+
+function forkNode(lane, e) {
+  const {fork:f, targets, x, y, color} = lane;
+  const pulled = f.forked_at ? shortDate(f.forked_at) : "待补录";
+  const merge = r => r.merged ? "已合入 "+shortDate(r.merged) : r.plan ? "计划 "+shortDate(r.plan) : "待合入";
+  const destination = r => r.trunk+" · "+r.main_version;
+  const hint = [f.code+" · "+f.name, f.branch, "拉出自 "+lane.origin_trunk+" · "+lane.origin_version+" · "+(f.forked_at || "待补录"),
+    ...targets.map(({route:r})=>destination(r)+" · "+merge(r))].join("\n");
+  const status = targets.length===1 ? merge(targets[0].route) : targets.length ? targets.length+" 个目标" : "未设目标";
+  const outside = targets.filter(t=>t.outside).map(({route:r,x:tx})=>{
+    const link = r.target_stamp ? `data-jump="${r.target}" data-stamp="${e(r.target_stamp.slice(0,10))}"` : `data-trace="${r.route}"`;
+    return `<button class="rl-exit" style="left:${tx}px;top:${y}px;--branch:${color}" ${link}
+      title="${e(destination(r)+" · "+merge(r))}"><b>${e(destination(r))} ↗</b><small>${e(merge(r))}</small></button>`;
+  }).join("");
+  return `<button class="rl-fork-node" style="left:${x}px;top:${y}px;--branch:${color}" data-feature-id="${f.feature}"
+    data-source="${f.origin}" aria-label="${e(hint)}" title="${e(hint)}">
+    <b>${e(f.code)}</b><small>拉出 ${e(pulled)}</small><span>${e(status)}</span></button>${outside}`;
 }
 
 export function timeline(data, selected, range, now, e, width=1200, writable=false) {
@@ -252,13 +350,13 @@ export function timeline(data, selected, range, now, e, width=1200, writable=fal
   }
   const graph = layout(data,range,width);
   const {mid, lanes, days, events, main} = graph;
-  const badges = [...lanes.values()].map(({code,name,color,y,feature,origin_trunk,origin_version}) => {
-    const title = feature ? "特性 · "+name : name && code!==name ? code+" · "+name : code;
+  const badges = [...lanes.values()].map(({code,name,color,y,feature,fork,origin_trunk,origin_version}) => {
+    const title = feature ? "特性 · "+(fork ? fork.name+" · " : "")+name : name && code!==name ? code+" · "+name : code;
     const source = origin_version ? `来自 ${origin_trunk} · ${origin_version}` : "";
-    const text = source ? `<span><b>${e(name)}</b><em>${e(source)}</em></span>` : `<b>${e(feature ? name : title)}</b>`;
+    const text = source ? `<span><b>${e(fork?.name || name)}</b><em>${e(source)}</em></span>` : `<b>${e(feature ? name : title)}</b>`;
     return `<div class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(source ? title+" · "+source : title)}">${branchIcon}${text}</div>`;
   });
-  // Independent product branches share a time axis. Do not infer a parent or a merge.
+  const forks = [...lanes.values()].filter(l=>l.fork).map(l=>forkNode(l,e)).join("");
   const dates = main ? "" : days.map(({day,x}) =>
     `<time class="rl-day" datetime="${e(day)}" style="left:${x}px;top:${mid}px">${e(shortDate(day))}</time>`).join("");
   const here = now>=range.from && now<=range.to
@@ -266,7 +364,7 @@ export function timeline(data, selected, range, now, e, width=1200, writable=fal
   return `<div class="rl-canvas" data-scale="${graph.scale}"
     style="width:${graph.width}px;height:${graph.height}px;--height:${graph.height}px;--first:${graph.top}px;--pitch:${graph.pitch}px">
     <div class="rl-clip"><div class="rl-motion">${here}${tracks(graph)}${dates}
-      ${writable ? insertionTracks(graph,range,e) : ""}${events.map(item=>version(item,selected,e)).join("")}</div></div>
+      ${writable ? insertionTracks(graph,range,e) : ""}${events.map(item=>version(item,selected,e)).join("")}${forks}</div></div>
     <div class="rl-names">${badges.join("")}${main ? "" : `<small style="top:${mid}px">转测日期 →</small>`}</div>
   </div>`;
 }

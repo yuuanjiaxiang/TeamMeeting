@@ -53,7 +53,13 @@
 #releases .rl-controls button[data-step] { font-size:21px; width:34px; line-height:1; padding:3px; }
 #releases .rl-range { text-align:center; min-width:184px; }
 #releases .rl-count { margin-left:auto; }
-#releases .rl-hint { padding-left:12px; border-left:1px solid var(--rl-rule); }
+#releases .rl-key:not([hidden]) { display:flex; align-items:center; gap:6px; }
+#releases .rl-key i { width:26px; border-top:2px solid #3b5675; margin-left:8px; position:relative; }
+#releases .rl-key i:last-child { border-top-style:dashed; }
+#releases .rl-key i::after {
+  content:""; position:absolute; right:0; top:-5px; width:6px; height:6px;
+  border:solid #3b5675; border-width:2px 2px 0 0; transform:rotate(45deg);
+}
 #releases [data-trunk] { max-width:clamp(120px,12vw,200px); text-overflow:ellipsis; }
 #releases .rl-view {
   position:relative; isolation:isolate; border:1px solid #dce6f6; border-radius:13px;
@@ -74,6 +80,26 @@
 }
 #releases .rl-track { height:3px; border-radius:2px; background:var(--branch); }
 #releases .rl-forks { position:absolute; inset:0; width:100%; height:100%; }
+#releases .rl-forks path { stroke-width:2; }
+#releases .rl-forks [data-return] path:last-child { stroke-width:2.75; }
+#releases .rl-forks.is-tracing > :not(.is-active) { opacity:.16; }
+#releases .rl-forks .is-active, #releases .rl-forks .is-active path { stroke-width:3.5; }
+#releases .rl-view .rl-branch span b {
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  line-height:16px; white-space:normal; overflow-wrap:anywhere;
+}
+#releases .rl-view button:is(.rl-fork-node,.rl-exit) {
+  position:absolute; transform:translate(-50%,-50%); width:112px; display:grid;
+  padding:5px 6px; gap:1px; background:white; border:1px solid var(--branch); border-radius:7px;
+  color:color-mix(in srgb,var(--branch) 68%,#12283a); box-shadow:0 2px 5px #1c375012;
+}
+#releases .rl-view button.rl-fork-node { border-left-width:4px; }
+#releases .rl-view button:is(.rl-fork-node,.rl-exit):is(:hover,:focus-visible) {
+  background:color-mix(in srgb,var(--branch) 8%,white); outline:2px solid var(--branch);
+}
+#releases :is(.rl-fork-node,.rl-exit) b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#releases .rl-fork-node span { color:#314563; font-weight:500; font-size:12px; }
+#releases .rl-origin-list { grid-column:1/-1; padding:14px 18px; }
 #releases .rl-date-axis { border-top:1px dashed #a6b9d5; }
 #releases .rl-names {
   position:sticky; left:0; height:100%; width:153px; pointer-events:none;
@@ -171,7 +197,6 @@
 #releases .rl-twigs button { display:grid; gap:3px; text-align:left; padding:10px 14px; border-left:3px solid #7798ee; }
 @media (max-width:1180px) {
   #releases .rl-find { flex-basis:185px; }
-  #releases .rl-hint { display:none; }
 }
 #releases .rl-none { grid-column:1/-1; text-align:center; color:var(--rl-muted); padding:23px; }
 #releases .rl-summary { border-bottom:1px solid var(--rl-rule); padding:15px 20px; gap:12px 30px; }

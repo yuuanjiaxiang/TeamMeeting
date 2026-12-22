@@ -376,6 +376,11 @@ def exercise(base, app):
     standalone = call("fork", dict(serial=result["serial"], origin=source["id"], version="F-free",
                                    forked_at="2032-03-06T08:00", branch="feature/red", subsystem="Logs"))
     assert standalone["route"] is None
+    graph_query = f"calendar?graph=1&trunk=B&from={source['stamp'][:10]}&to={source['stamp'][:10]}"
+    forks = [f for f in call(graph_query)["forks"] if f["origin"] == source["id"]]
+    assert {f["code"] for f in forks} == {"B-F1", "xx1", "F-free"}
+    assert next(f for f in forks if f["code"] == "F-free")["route"] is None
+    assert all(f["trunk"] == "C" for f in forks if f["route"])
     match, = call("search?q=feature/red")["matches"]
     assert match["feature"] == standalone["feature"]
     pending = call(f"trace?feature={match['feature']}")
@@ -384,6 +389,9 @@ def exercise(base, app):
                   revision="F-free", plan="2032-03-10T12:00", merged="2032-03-09T11:00")
     call("target", dict(target, merged="2032-03-05T12:00"), 400)
     merged = call("target", target)
+    free = next(f for f in call(graph_query)["forks"] if f["feature"] == standalone["feature"])
+    assert free["merged"] == "2032-03-09 11:00" and free["feature_test_plan"] is None
+    assert free["target"] == chosen["id"] and not free["confirmed"]
     call("target", dict(target, serial=merged["serial"]), 409)
     call("route", dict(serial=merged["serial"], id=merged["route"], merged="2032-03-01",confirmed=False), 400)
     origin_change = dict(serial=merged["serial"], id=standalone["feature"], origin=source["id"])
