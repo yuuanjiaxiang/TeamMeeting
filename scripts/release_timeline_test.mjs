@@ -60,7 +60,7 @@ const p = id => graph.events.find(entry=>entry.n.id===id);
 assert.ok(p(1).x < p(2).x && p(2).x < p(4).x);
 assert.equal(p(2).x,p(3).x);
 assert.equal(p(2).x,graph.dayX(today));
-assert.ok(p(2).lane.y < graph.mid && p(3).lane.y > graph.mid);
+assert.equal(p(3).lane.y - p(2).lane.y,graph.pitch);
 assert.ok(graph.dayX("2026-12-31") > p(1).x && graph.dayX("2026-12-31") < p(2).x);
 assert.ok(graph.dayX("2027-01-02") > p(4).x);
 assert.equal(graph.width,1630);
@@ -141,6 +141,14 @@ const network = {nodes:trunkNodes,trunks:data.trunks,forks,feature_plans:[
 const connected = withFeaturePlans(normalizeCalendar(network,range,""));
 const diagram = timeline(connected,11,range,today,e,1200);
 assert.equal(diagram.match(/class="rl-fork-node"/g).length,3);
+assert.equal(diagram.match(/<button class="rl-branch"/g).length,3);
+assert.match(diagram,/B-F01 · 来自 B · V11/);
+assert.match(diagram,/已合入 01\/03/);
+assert.match(diagram,/计划合入 01\/02/);
+assert.match(diagram,/拉出 12\/22/);
+assert.match(diagram,/class="rl-today-guide"/);
+assert.doesNotMatch(diagram,/\d{2}:\d{2}/);
+assert.doesNotMatch(html,/\d{2}:\d{2}/);
 assert.equal(diagram.match(/data-fork="/g).length,3);
 assert.equal(diagram.match(/data-return="/g).length,3);
 assert.equal(diagram.match(/data-return="\d+" data-owner="21"/g).length,2);
@@ -169,7 +177,7 @@ const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>
   record(i*22+j,code,shiftDay(today,3*j-30)+" 09:00")));
 const dense = layout({trunks,nodes},range,760);
 assert.equal(dense.main.code,"主线");
-assert.equal(dense.lanes.get("主线").y,dense.mid);
+assert.equal(dense.lanes.get("主线").y,dense.top+dense.pitch);
 assert.ok(dense.width>760);
 for (const [i,entry] of dense.events.entries()) {
   assert.equal(entry.x,dense.days[Math.floor(i/3)].x);
@@ -178,7 +186,7 @@ for (const [i,entry] of dense.events.entries()) {
 const one = timeline({trunks,nodes:nodes.slice(0,1)},0,range,"2028-01-01",e,760);
 assert.doesNotMatch(one,/rl-now|rl-curve-|NaN|undefined/);
 assert.equal(one.match(/class="rl-track"/g).length,1);
-assert.doesNotMatch(one,/class="rl-date-axis"/);
+assert.match(one,/class="rl-date-axis"/);
 assert.match(one,/data-node="0" aria-pressed="true"/);
 const gap = timeline({nodes:[],previous:"2026-11-19",next:"2027-02-12"},null,range,today,e);
 assert.match(gap,/data-locate="2026-11-19"/);

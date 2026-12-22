@@ -1,7 +1,7 @@
 import { filterMembers } from "./member-directory.js";
 import { bindInteractions, cancelDecision, confirmAction, editEvidence, clearFormError, showFormError } from "./ui.js";
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261222-forks";
+import { createReleases } from "./releases.js?v=20261222-lanes";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
