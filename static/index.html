@@ -4,14 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>技术项目团队周例会</title>
-    <link rel="stylesheet" href="/style.css?v=20261222-process-preview" />
+    <link rel="stylesheet" href="/style.css?v=20261223-team-reads" />
     <link rel="stylesheet" href="/shift-workspace.css" />
     <link rel="stylesheet" href="/morning-followup.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/meeting-workspace.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/links-workspace.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/dashboard-details.css?v=20260915" />
     <link rel="stylesheet" href="/team-maps.css?v=20261216" />
-    <link rel="stylesheet" href="/releases.css?v=20261222-lanes" />
+    <link rel="stylesheet" href="/releases.css?v=20261223-compact" />
     <link rel="stylesheet" href="/release-calendar.css?v=20261220-calendar" />
     <link rel="stylesheet" href="/responsive-desktop.css?v=20261216-desktop" />
     <link rel="stylesheet" href="/interaction-fixes.css">
@@ -44,6 +44,7 @@
               </div>
             </div>
             <div id="orgTreeList" class="org-tree-list"></div>
+            <small id="orgTreeScope" class="org-tree-scope hidden">暂无其他可查看的团队。</small>
           </div>
         </div>
         <nav id="nav" aria-label="主要功能"></nav>
@@ -191,6 +192,10 @@
                 <label>用户类型<select name="user_type" required></select></label>
                 <label>授权方式<select name="role"><option value="user">按类型授权</option><option value="admin">系统管理员</option></select></label>
                 <label>重置密码<input name="password" type="password" placeholder="不修改则留空" /></label>
+                <details id="accountTeamReads" class="team-read-editor hidden">
+                  <summary>其他团队只读授权</summary>
+                  <div id="teamReadOptions"></div>
+                </details>
                 <div class="modal-actions">
                   <button class="secondary" type="button" data-user-account-modal-close>取消</button>
                   <button type="submit">保存账号</button>
@@ -1443,7 +1448,7 @@
         </section>
       </main>
     </div>
-    <script type="module" src="/app.js?v=20261222-lanes"></script>
+    <script type="module" src="/app.js?v=20261223-team-reads"></script>
 
     <script type="module" src="/feedback.js"></script>
   </body>

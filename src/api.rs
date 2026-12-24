@@ -197,7 +197,14 @@ pub fn dispatch(app: &App, c: &Call) -> Result<Response> {
         Some(actor) => actor,
         None => Actor::load(&tx, c)?,
     };
-    if !matches!(
+    let scope = if !module.is_empty() {
+        let org = Org::load(&tx, &actor.user, c.header("x-team-org-path"))?;
+        org.require_path(c.header("x-team-org-path"))?;
+        crate::team_reads::allow(&org, method, module)?;
+        Some(org)
+    } else { None };
+    let shared = scope.as_ref().is_some_and(|org| org.selected["read_only"] == true);
+    if !shared && !matches!(
         module,
         "" | "atlas" | "utilities" | "org_edit" | "accounts" | "types"
     ) {
@@ -273,10 +280,12 @@ pub fn dispatch(app: &App, c: &Call) -> Result<Response> {
             return Ok(Json(result).into_response());
         }
         _ => {
-            let org = Org::load(&tx, &actor.user, c.header("x-team-org-path"))?;
+            let org = scope.ok_or_else(|| Error::bad("团队上下文缺失"))?;
+            // Keep authentication for the session, not for personal queries inside guest views.
+            let guest = Actor { user: Value::Null, session: 0 };
             let ctx = Ctx {
                 db: &tx,
-                a: &actor,
+                a: if shared { &guest } else { &actor },
                 org,
                 call: c,
                 body: c.body()?,

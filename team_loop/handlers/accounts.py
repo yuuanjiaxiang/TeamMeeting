@@ -1,6 +1,7 @@
 from ..permissions import *
 from ..atlas_access import is_root as atlas_root, protect_identities
 from ..release_trunks import detach_on_move
+from .. import team_reads
 
 
 class AccountsHandlerMixin:
@@ -992,6 +993,7 @@ class AccountsHandlerMixin:
                     """
                 ).fetchall()
             )
+            team_reads.attach(conn, users)
         for user in users:
             try:
                 groups = json.loads(user.get("sso_groups_json") or "[]")
@@ -1335,7 +1337,7 @@ class AccountsHandlerMixin:
             salt, password_hash = make_hash(data["password"])
             fields.extend(["salt=?", "password_hash=?"])
             values.extend([salt, password_hash])
-        if not fields:
+        if not fields and "team_reads" not in data:
             raise AppError(400, "没有可更新字段")
         values.append(user_id)
         with connect() as conn:
@@ -1372,7 +1374,12 @@ class AccountsHandlerMixin:
                 current_org = conn.execute("SELECT org_unit_id FROM users WHERE id=?", (user_id,)).fetchone()
                 if current_org and current_org["org_unit_id"] != org_unit_id:
                     fields.append("suggested_org_unit_id=NULL")
-            conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE id=?", values)
+            if fields:
+                conn.execute(f"UPDATE users SET {', '.join(fields)} WHERE id=?", values)
+            if "team_reads" in data:
+                team_reads.save(conn, user_id, data["team_reads"])
+                write_audit(conn, admin, "user.team_reads", "user", user_id, "调整跨团队只读授权",
+                            {"grants": data["team_reads"]}, self.client_address[0])
             sync_member_for_user(conn, user_id)
             write_audit(conn, admin, "user.update", "user", user_id, "用户已更新", {"fields": list(data.keys())}, self.client_address[0])
         return {"message": "用户已更新", "users": self.list_users()}

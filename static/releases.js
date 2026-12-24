@@ -1,5 +1,5 @@
 import { confirmAction } from "./ui.js";
-import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261222-lanes";
+import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261223-compact";
 import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
@@ -85,7 +85,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
         <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
-        <small class="rl-count"></small><small class="rl-key" hidden><i></i>已合入<i></i>计划合入</small>
+        <small class="rl-count"></small><small class="rl-key" hidden><b></b>拉出<b></b>转测<i></i>已合入<i></i>计划合入</small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
       </section><section class="rl-detail"></section><dialog></dialog>`;
@@ -181,7 +181,13 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (edge) view.scrollLeft = edge>0 ? view.scrollWidth : 0;
     else {
       view.scrollTop += pos.top-box.top-view.clientHeight/2;
-      view.scrollLeft += pos.left-box.left-(view.clientWidth+$(".rl-names").offsetWidth)/2;
+      const right = $(".rl-outcomes")?.offsetWidth || 0;
+      const left = $(".rl-names").offsetWidth;
+      view.style.scrollPaddingInline = `${left+12}px ${right+12}px`;
+      const center = (view.clientWidth+left-right)/2;
+      const desired = view.scrollLeft+pos.left-box.left-center;
+      const maxScroll = view.scrollWidth-view.clientWidth;
+      view.scrollLeft = desired < 40 ? 0 : desired > maxScroll-40 ? maxScroll : desired;
     }
     if (focus) (view.querySelector(`[data-node="${focus}"]`) || view).focus({preventScroll:true});
   }

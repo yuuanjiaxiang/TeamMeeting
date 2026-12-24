@@ -94,7 +94,7 @@ assert.equal(paired.nodes.length,data.nodes.length+2);
 const mixed = layout(paired,range,1630);
 assert.equal(timeline(paired,3,range,today,e,1630,true).match(/data-lane=/g).length,2);
 const f = mixed.events.find(row=>row.n.id===-2);
-assert.equal(f.x,p(2).x);
+assert.equal(f.x,mixed.parents.get(2).x);
 assert.notEqual(f.lane.y,mixed.events.find(row=>row.n.id===2).lane.y);
 assert.equal(f.lane,mixed.events.find(row=>row.n.id===-4).lane);
 const featureOnly = withFeaturePlans({...data,nodes:[],feature_plans:[feature]});
@@ -102,7 +102,7 @@ const featureHtml = timeline(featureOnly,-2,range,today,e);
 assert.match(featureHtml,/data-node="-2" aria-pressed="true"/);
 assert.match(featureHtml,/特性 · &lt;feature>/);
 assert.match(featureHtml,/关联 A \/ V2/);
-assert.match(featureHtml,/→ A · V2<\/span>/);
+assert.match(featureHtml,/class="rl-outcomes"/);
 assert.doesNotMatch(featureHtml,/data-node="2"|<feature>|undefined|NaN/);
 
 // B is the source even when the delivery belongs to A. Same-day and earlier
@@ -141,6 +141,9 @@ const network = {nodes:trunkNodes,trunks:data.trunks,forks,feature_plans:[
 const connected = withFeaturePlans(normalizeCalendar(network,range,""));
 const diagram = timeline(connected,11,range,today,e,1200);
 assert.equal(diagram.match(/class="rl-fork-node"/g).length,3);
+assert.equal(diagram.match(/class="rl-target"/g).length,3);
+assert.match(diagram,/拉出 3 个特性/);
+assert.match(diagram,/合入目标<span>合入日期/);
 assert.equal(diagram.match(/<button class="rl-branch"/g).length,3);
 assert.match(diagram,/B-F01 · 来自 B · V11/);
 assert.match(diagram,/已合入 01\/03/);
@@ -157,6 +160,9 @@ assert.match(diagram,/B V11 的 3 个特性分支/);
 assert.match(diagram,/未设目标/);
 assert.doesNotMatch(diagram,/<去重>|undefined|NaN/);
 const routes = layout(connected,range,1200);
+const crowded = layout(withFeaturePlans({...network, forks: Array.from({length:8},(_,i)=>({...delivered,route:31+i})).concat(forks[2])}),range,1200);
+assert.ok(crowded.lanes.get(-21).rowHeight >= 8*26);
+assert.ok(crowded.lanes.get(-22).y-crowded.lanes.get(-21).y >= crowded.lanes.get(-21).rowHeight/2 + crowded.pitch/2);
 const branchRows = [-21,-22,-23].map(id=>routes.lanes.get(id).y);
 assert.equal(new Set(branchRows).size,3);
 assert.ok(branchRows.every(y=>y>routes.lanes.get("B").y));

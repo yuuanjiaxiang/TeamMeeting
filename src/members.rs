@@ -86,6 +86,7 @@ pub fn users(ctx: &Ctx, parts: &[&str]) -> Result<Value> {
          LEFT JOIN org_units o ON o.id=u.org_unit_id LEFT JOIN org_units suggested ON suggested.id=u.suggested_org_unit_id
          WHERE u.active=1 ORDER BY u.id",[])?;
     decode_fields(&mut users, &["sso_groups"]);
+    crate::team_reads::attach(ctx.db,&mut users)?;
     Ok(json!({"users":users}))
 }
 fn tags(v: &Value) -> Value {

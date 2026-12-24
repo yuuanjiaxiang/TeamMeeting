@@ -1,4 +1,5 @@
 from ..permissions import *
+from .. import team_reads
 from ..runtime_performance import backup_gate, serve_asset
 import time
 
@@ -168,6 +169,8 @@ class RequestHandlerMixin:
         ).strip().strip("/").lower()
         if requested.startswith("org/"):
             requested = requested[4:]
+        read_teams = team_reads.teams(conn, user, units, accessible_ids)
+        shared = next((u for u in read_teams if u["path"].lower() == requested), None)
         selected = by_path.get(requested) if requested else user_unit
         if not selected or selected["id"] not in accessible_ids:
             selected = user_unit
@@ -179,6 +182,9 @@ class RequestHandlerMixin:
         else:
             visible_ids = {selected["id"]}
         visible_ids &= accessible_ids
+        if shared:
+            selected = shared
+            visible_ids = {shared["id"]}
         ancestor_ids = ancestors(selected["id"])
         collaboration_root_id = ancestor_ids[-1] if ancestor_ids else selected["id"]
         collaboration_ids = descendants(collaboration_root_id)
@@ -186,6 +192,7 @@ class RequestHandlerMixin:
         return {
             "selected": selected,
             "accessible": accessible,
+            "read_teams": read_teams,
             "visible_ids": sorted(visible_ids),
             "ancestor_ids": ancestor_ids,
             "inherited_ids": [unit_id for unit_id in ancestor_ids if unit_id not in visible_ids],
@@ -352,6 +359,7 @@ class RequestHandlerMixin:
         return {
             "selected": context["selected"],
             "accessible": context["accessible"],
+            "read_teams": context.get("read_teams", []),
         }
 
     def send_redirect(self, location, headers=None):
@@ -406,7 +414,6 @@ class RequestHandlerMixin:
 
     def send_team_moment_image(self, image_id, query=None):
         user = self.current_user(required=False)
-        self.require_module(user, "moments", "view")
         self.api_user = user
         requested_path = str(((query or {}).get("org") or [""])[0] or "").strip()
         with connect() as conn:
@@ -428,6 +435,12 @@ class RequestHandlerMixin:
                     (unit["path"] for unit in organization_rows(conn) if unit["id"] == image["org_unit_id"]),
                     "",
                 )
+            unit = self.organization_context(conn, user, requested_path)["selected"]
+            if unit.get("read_only"):
+                if "moments" not in unit["read_modules"]:
+                    raise AppError(403, "当前团队没有图片查看权限")
+            else:
+                self.require_module(user, "moments", "view")
             self.require_team_moment_access(
                 conn,
                 image["moment_id"],
@@ -601,6 +614,19 @@ class RequestHandlerMixin:
         }
 
     def route_api(self, method, path, query):
+        requested = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
+        module = self.module_for_path(path)
+        shared = False
+        if requested and (module or path.startswith("/api/reminders")) and path != "/api/me/password":
+            viewer = self.current_user(required=False)
+            with connect() as db:
+                selected = self.organization_context(db, viewer)["selected"] or {}
+            if selected.get("path", "").lower() != requested:
+                raise AppError(403, "无权访问该团队")
+            shared = selected.get("read_only", False)
+            if shared and (method != "GET" or module not in selected["read_modules"]
+                    or path in ("/api/releases/template", "/api/releases/trunks")):
+                raise AppError(403, "当前团队仅限查看已授权的模块")
         if self.module_for_path(path) == "team-maps":
             return self.route_team_maps(method, path.strip("/").split("/")[2:], query)
         if path == "/api/admin/feedback" and method == "GET":
@@ -633,7 +659,11 @@ class RequestHandlerMixin:
         action = {"GET": "view", "POST": "create", "PATCH": "edit", "DELETE": "delete"}.get(method, "view")
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
             action = "view"
-        self.require_module(user, self.module_for_path(path), action)
+        if not shared:
+            self.require_module(user, self.module_for_path(path), action)
+        elif module not in team_reads.MODULES:
+            self.require_module(None, module, "view")
+            user = self.api_user = None
         if parts[:2] == ["api", "releases"]:
             return self.route_releases(user, method, parts[2:], query)
 

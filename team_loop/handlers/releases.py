@@ -153,6 +153,8 @@ class ReleaseHandlerMixin:
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not unit or path and path != unit["path"].lower():
                 raise AppError(403, "无权访问该团队")
+            if unit.get("read_only") and (method != "GET" or "releases" not in unit["read_modules"]):
+                raise AppError(403, "当前团队没有版本操作权限")
             org = unit["id"]
             version = db.execute("SELECT revision FROM rel_version WHERE org=?", (org,)).fetchone()
             serial = version[0] if version else 0

@@ -8,6 +8,7 @@ pub struct Org {
     pub id: i64,
     pub selected: Value,
     pub accessible: Vec<Value>,
+    pub read_teams: Vec<Value>,
     pub visible: Vec<i64>,
     pub ancestors: Vec<i64>,
     pub descendants: Vec<i64>,
@@ -99,18 +100,38 @@ impl Org {
             .filter(|u| user["role"] == "admin" || allowed(u, owner))
             .cloned()
             .collect();
+        let grants = crate::team_reads::granted(db,user)?;
+        let guest_modules = if !user.is_null() && accessible.len() < all.len() {
+            rows(db, "SELECT module_key FROM module_permissions WHERE user_type_key='guest'
+                AND can_view=1 AND module_key NOT IN ('dashboard','users','system','team-maps')
+                ORDER BY module_key!='members',module_key", [])?
+                .into_iter().map(|m| m["module_key"].clone()).collect::<Vec<_>>()
+        } else { Vec::new() };
+        let mut read_teams = Vec::new();
+        for unit in all.iter().filter(|u| !allowed(u,owner)) {
+            let mut modules = guest_modules.clone();
+            for grant in grants.iter().filter(|g| g["org_id"]==unit["id"]) {
+                if !modules.contains(&grant["module"]) { modules.push(grant["module"].clone()); }
+            }
+            if !modules.is_empty() {
+                read_teams.push(json!({"id":unit["id"],"parent_id":unit["parent_id"],"name":unit["name"],
+                    "path":unit["path"],"route":unit["route"],"label_path":unit["label_path"],
+                    "read_only":true,"guest_only":modules==guest_modules,"read_modules":modules}));
+            }
+        }
         let route = requested.trim().trim_matches('/').to_lowercase();
         let route = route.strip_prefix("org/").unwrap_or(&route);
         let selected = accessible
             .iter()
+            .chain(read_teams.iter())
             .find(|u| path(u).eq_ignore_ascii_case(route))
             .unwrap_or(owner)
             .clone();
-        let visible = accessible
+        let visible = if selected["read_only"] == true { vec![id(&selected)] } else { accessible
             .iter()
             .filter(|u| allowed(u, &selected))
             .map(id)
-            .collect();
+            .collect() };
         let ancestors = all
             .iter()
             .rev()
@@ -126,13 +147,14 @@ impl Org {
             id: id(&selected),
             selected,
             accessible,
+            read_teams,
             visible,
             ancestors,
             descendants,
         })
     }
     pub fn payload(&self) -> Value {
-        json!({"selected":self.selected,"accessible":self.accessible})
+        json!({"selected":self.selected,"accessible":self.accessible,"read_teams":self.read_teams})
     }
     pub fn require_path(&self, requested: &str) -> Result<()> {
         let v = requested.trim().trim_matches('/').to_lowercase();

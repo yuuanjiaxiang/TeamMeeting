@@ -103,7 +103,7 @@ export function layout(data, range, width) {
   const named = primary.filter(t => /^(main|master|主线|主干)$/i.test(t.code) || /^(主线|主干)$/.test(t.name));
   const main = primary.length === 1 ? primary[0] : named.length === 1 ? named[0] : null;
   // Keep each trunk and its children together below a single sticky date ruler.
-  const pitch = 72;
+  const pitch = 64;
   const top = 38 + pitch/2;
   const children = new Map();
   for (const lane of trunks.filter(t=>t.feature)) {
@@ -120,16 +120,20 @@ export function layout(data, range, width) {
   }
   for (const group of children.values()) rows.push(...group);
   const lanes = new Map();
-  rows.forEach((lane,i) => {
-    lanes.set(lane.code,{...lane,y:top+i*pitch});
+  let height = 38;
+  rows.forEach(lane => {
+    const rowHeight = Math.max(pitch,(lane.routes?.length || 0)*26+10);
+    lanes.set(lane.code,{...lane,rowHeight,y:height+rowHeight/2});
+    height += rowHeight;
   });
-  const height = 38 + rows.length*pitch;
 
   const span = Math.max(1,distance(range.from,range.to));
-  const left = 270, right = 72;
+  const rail = width < 970 ? 176 : 232;
+  const results = rows.some(t=>t.feature) ? (width < 970 ? 182 : 238) : 0;
+  const left = rail+56, right = results+56;
   const space = Math.max(260, width-left-right);
   const scale = space/span;
-  const gap = 142;
+  const gap = results ? 110 : 142;
   const days = [], events = [];
   let slots = 0;
   for (const day of [...dates.keys()].sort()) {
@@ -174,7 +178,6 @@ export function layout(data, range, width) {
   const returns = new Map();
   for (const lane of lanes.values()) {
     if (!lane.routes) continue;
-    lane.hasTransfer = active.has(lane.code);
     let edge = left+extent;
     lane.targets = lane.routes.filter(r=>lane.fork || parents.has(r.target)).map(route => {
       const target = parents.get(route.target);
@@ -196,7 +199,7 @@ export function layout(data, range, width) {
     const step = Math.min(8,22/Math.max(1,group.length-1));
     group.forEach((link,i)=>{ link.offset=gap/2+step*((group.length-1)/2-i); });
   }
-  return {main, lanes, parents, top, pitch, height, events, days, dayX, scale:extent/span, width:widthEnd+right};
+  return {main, lanes, parents, top, pitch, height, rail, results, events, days, dayX, scale:extent/span, width:widthEnd+right};
 }
 
 // Use the actual column positions, not a uniform scale: one date may occupy several slots.
@@ -241,7 +244,7 @@ function forkPaths({events,lanes,parents,width,height}) {
       const sign = tx < start || (tx === start && tx>width-100) ? -1 : 1;
       const dy = Math.sign(ty-y);
       const bend = tx - sign*offset;
-      const end = tx - sign*(outside ? 64 : 17);
+      const end = tx - sign*(outside ? 6 : 17);
       const d = outside ? `M${start} ${y} H${end}`
         : `M${start} ${y} H${bend-sign*18} Q${bend} ${y} ${bend} ${y+dy*18} V${ty-dy*20} Q${bend} ${ty} ${bend+sign*20} ${ty} H${end}`;
       const tip = outside
@@ -254,7 +257,7 @@ function forkPaths({events,lanes,parents,width,height}) {
     if (lane.fork) {
       const {x, lane:parent} = source;
       const sy = parent.y;
-      const rail = x+Math.max(60,88-(y-sy)/10);
+      const rail = x+Math.max(43,74-(y-sy)/8);
       const stem = `M${x} ${sy} C${rail} ${sy} ${rail} ${sy} ${rail} ${sy+28} V${y-20} Q${rail} ${y} ${rail+20} ${y} H${lane.x}`;
       lines.push(`<path d="${stem}" stroke="${lane.color}" data-fork="${lane.fork.feature}"/>`);
       for (const point of points) {
@@ -310,15 +313,14 @@ function version({n, x, lane}, selected, e) {
   const day = n.stamp.slice(0,10);
   const hint = n.route ? `特性 ${n.version} · 预计转测 ${day}${source} · 关联 ${n.trunk} / ${n.main_version}`
     : `${n.trunk} · ${n.version} · ${when} ${day} · ${status}${count}`;
-  const transfer = shortDate(day)+(n.route ? " 转测" : "");
+  const transfer = shortDate(day);
   const owner = n.route ? `data-highlight="${n.feature}"` : "";
   return `<div class="rl-leaf" ${owner} style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
     <button class="rl-node" data-node="${n.id}" aria-pressed="${n.id === selected}"
       title="${e(n.route ? hint+" · "+mergeLabel(n) : hint)}" aria-label="${e(hint)}">
       ${n.route
-        ? `<small>${e(transfer)}</small><b class="rl-destination"><span>→ ${e(n.trunk)} · ${e(n.main_version)}</span></b>
-          <small class="${n.merged?"rl-merged":"rl-pending"}">${e(mergeLabel(n))}</small>`
-        : `<b>${e(n.version)}</b><small>${e(transfer)}</small>`}
+        ? `<small>${e(transfer)}</small><i></i>`
+        : `<b>${e(n.version)}</b>`}
     </button>
     ${branches ? `<button class="rl-children" data-branches="${n.id}" aria-haspopup="dialog"
       aria-label="${e(n.trunk+" "+n.version)} 的 ${branches} 个特性分支">${branchIcon}${branches} 个特性</button>` : ""}
@@ -331,19 +333,23 @@ function forkNode(lane, e) {
   const destination = r => r.trunk+" · "+r.main_version;
   const hint = [f.code+" · "+f.name, f.branch, "拉出自 "+lane.origin_trunk+" · "+lane.origin_version+" · "+(f.forked_at?.slice(0,10) || "待补录"),
     ...targets.map(({route:r})=>destination(r)+" · "+mergeLabel(r))].join("\n");
-  const single = targets.length===1 ? targets[0].route : null;
-  const merged = targets.filter(t=>t.route.merged).length;
-  const summary = single ? destination(single) : targets.length ? targets.length+" 个目标" : "未设目标";
-  const status = single ? mergeLabel(single) : targets.length ? `已合入 ${merged}/${targets.length}` : "待安排";
-  const outside = targets.filter(t=>t.outside).map(({route:r,x:tx})=>{
-    const link = r.target_stamp ? `data-jump="${r.target}" data-stamp="${e(r.target_stamp.slice(0,10))}"` : `data-trace="${r.route}"`;
-    return `<button class="rl-exit" style="left:${tx}px;top:${y}px;--branch:${color}" data-highlight="${f.feature}" ${link}
-      title="${e(destination(r)+" · "+mergeLabel(r))}"><b>${e(destination(r))} ↗</b><small>${e(mergeLabel(r))}</small></button>`;
-  }).join("");
   return `<button class="rl-fork-node" style="left:${x}px;top:${y}px;--branch:${color}" data-feature-id="${f.feature}"
     data-highlight="${f.feature}" data-source="${f.origin}" aria-label="${e(hint)}" title="${e(hint)}">
-    <b>${branchIcon}拉出 ${e(pulled)}</b>
-    ${single && lane.hasTransfer ? "" : `<small>${e(summary)}</small><span class="${merged && merged===targets.length ? "rl-merged":"rl-pending"}">${e(status)}</span>`}</button>${outside}`;
+    <b>拉出 ${e(pulled)}</b><i></i></button>`;
+}
+
+function outcome(lane, count, e) {
+  const style = `style="top:${lane.y}px;height:${lane.rowHeight}px;--branch:${lane.color}"`;
+  if (!lane.feature) return `<div class="rl-total" ${style}>${count ? "拉出 "+count+" 个特性" : ""}</div>`;
+  const items = lane.targets.map(({route:r,outside})=>{
+    const link = outside && r.target_stamp ? `data-jump="${r.target}" data-stamp="${e(r.target_stamp.slice(0,10))}"` : `data-trace="${r.route}"`;
+    const name = r.trunk+" · "+r.main_version+(outside ? " ↗" : "");
+    const date = r.merged || r.plan;
+    return `<button class="rl-target" data-highlight="${-lane.code}" ${link} title="${e(name+" · "+mergeLabel(r))}">
+      <b>${e(name)}</b><span class="${r.merged?"rl-merged":"rl-pending"}">${r.merged?"已合入":r.plan?"计划合入":"待合入"}</span>
+      <time>${date ? e(shortDate(date)) : "待定"}</time></button>`;
+  }).join("");
+  return `<div class="rl-targets" ${style}>${items || "<small>未设目标</small>"}</div>`;
 }
 
 export function timeline(data, selected, range, now, e, width=1200, writable=false) {
@@ -358,12 +364,16 @@ export function timeline(data, selected, range, now, e, width=1200, writable=fal
   const badges = [...lanes.values()].map(({code,name,color,y,feature,fork,origin_trunk,origin_version}) => {
     const title = feature ? "特性 · "+(fork ? fork.name+" · " : "")+name : name && code!==name ? code+" · "+name : code;
     const source = origin_version ? `来自 ${origin_trunk} · ${origin_version}` : "";
-    const meta = `class="rl-branch" style="top:${y}px;--branch:${color}" title="${e(source ? title+" · "+source : title)}"`;
+    const meta = `class="rl-branch" style="top:${y}px;--branch:${color};height:${lanes.get(code).rowHeight}px" title="${e(source ? title+" · "+source : title)}"`;
     if (!feature) return `<div ${meta}>${branchIcon}<b>${e(title)}</b></div>`;
     return `<button ${meta} data-feature-id="${-code}" data-highlight="${-code}">
       <i></i><span><b>${e(fork?.name || name)}</b>
       <em>${e([fork?.code,source].filter(Boolean).join(" · "))}</em></span></button>`;
   }).join("");
+  const counts = new Map();
+  for (const lane of lanes.values()) if (lane.feature) counts.set(lane.origin_trunk, (counts.get(lane.origin_trunk) || 0)+1);
+  const outcomes = graph.results ? `<div class="rl-outcomes"><strong>合入目标<span>合入日期</span></strong>
+    ${[...lanes.values()].map(l=>outcome(l,counts.get(l.code),e)).join("")}</div>` : "";
   const forks = [...lanes.values()].filter(l=>l.fork).map(l=>forkNode(l,e)).join("");
   const dates = days.map(({day,x}) =>
     `<time class="rl-day" datetime="${e(day)}" style="left:${x}px">${e(shortDate(day))}</time>`).join("");
@@ -372,12 +382,12 @@ export function timeline(data, selected, range, now, e, width=1200, writable=fal
   const here = now>=range.from && now<=range.to
     ? `<time class="rl-day rl-now" datetime="${now}" style="left:${nowX}px" title="今天 · ${shortDate(now)}">${near ? "" : "今天"}</time>` : "";
   return `<div class="rl-canvas" data-scale="${graph.scale}"
-    style="width:${graph.width}px;height:${graph.height}px;--height:${graph.height}px;--pitch:${graph.pitch}px">
+    style="width:${graph.width}px;height:${graph.height}px;--height:${graph.height}px;--pitch:${graph.pitch}px;--rail:${graph.rail}px;--results:${graph.results}px">
     <div class="rl-date-axis"><div class="rl-motion">${dates}${here}</div></div>
     <div class="rl-clip"><div class="rl-motion">${tracks(graph)}
       ${here ? `<i class="rl-today-guide" style="left:${nowX}px"></i>` : ""}
       ${writable ? insertionTracks(graph,range,e) : ""}${events.map(item=>version(item,selected,e)).join("")}${forks}</div></div>
-    <div class="rl-names"><strong>主干 / 特性分支</strong>${badges}</div>
+    <div class="rl-names"><strong>主干 / 特性分支</strong>${badges}</div>${outcomes}
   </div>`;
 }
 

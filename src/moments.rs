@@ -13,7 +13,6 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub fn image(db: &Connection, c: &Call, a: &Actor, key: &str) -> Result<Response> {
-    a.require(db, "moments", "GET")?;
     let key = key.parse::<i64>().map_err(|_| Error::bad("图片编号错误"))?;
     let org = Org::load(
         db,
@@ -24,6 +23,8 @@ pub fn image(db: &Connection, c: &Call, a: &Actor, key: &str) -> Result<Response
             c.q("org")
         },
     )?;
+    crate::team_reads::allow(&org, "GET", "moments")?;
+    if org.selected["read_only"] != true { a.require(db, "moments", "GET")?; }
     let legacy = c.q("org").is_empty() && c.header("x-team-org-path").is_empty();
     let allowed = if legacy {
         json!(org.accessible.iter().map(id).collect::<Vec<_>>())

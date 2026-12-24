@@ -16,6 +16,7 @@ mod members;
 mod moments;
 mod morning;
 mod org;
+mod team_reads;
 mod org_edit;
 mod processes;
 mod releases;

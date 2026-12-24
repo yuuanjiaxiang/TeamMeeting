@@ -19,6 +19,8 @@ For release graph work, keep the Rust and Python `calendar?graph=1` queries alig
 
 Keep the date ruler pinned above the release graph and the trunk/feature rail pinned on the left. Render dates only in graph labels, tooltips and read-only schedules; preserve timestamps for editing and same-day ordering. Test scrolling on both axes and hover/focus a multi-target feature to verify its source and all visible returns highlight together.
 
+The compact release graph pins merge targets to the right. Keep one row per feature, sized to fit every target. Outside the member's normal `accessible` scope, `read_teams` combines the guest template with explicit member/release read grants gated by account type. Never extend write or coordination scope. Exercise both backends with the disposable `member_switch` smoke suite.
+
 1. Read `README.md` and the relevant file under `docs/`.
 2. Read `references/project-map.md` for module ownership and high-risk boundaries.
 3. Run `git status -sb`; preserve unrelated worktree changes.

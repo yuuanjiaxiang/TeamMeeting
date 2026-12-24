@@ -1,7 +1,7 @@
 import { filterMembers } from "./member-directory.js";
 import { bindInteractions, cancelDecision, confirmAction, editEvidence, clearFormError, showFormError } from "./ui.js";
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261222-lanes";
+import { createReleases } from "./releases.js?v=20261223-compact";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -304,7 +304,7 @@ function organizationTreeMarkup(units, selected) {
           : '<span class="org-tree-branch-spacer" aria-hidden="true"></span>'}
         <button class="org-tree-select" type="button" data-org-path="${escapeHtml(unit.path)}" title="${escapeHtml(label)}" ${active ? 'aria-current="page"' : ""}>
           <span>${escapeHtml(unit.name)}</span>
-          ${active ? '<small aria-hidden="true">当前</small>' : ""}
+          ${unit.read_only ? `<small>${unit.guest_only ? "访客" : "只读"}</small>` : active ? '<small aria-hidden="true">当前</small>' : ""}
         </button>
       </div>
       ${expanded ? renderNodes(childUnits, depth + 1) : ""}
@@ -314,24 +314,34 @@ function organizationTreeMarkup(units, selected) {
   return renderNodes(children.get(null) || []);
 }
 
+function switchableTeams() {
+  return [...(state.organization?.accessible || []), ...(state.organization?.read_teams || [])];
+}
+
 function renderOrganizationSwitcher() {
   const wrapper = $("#orgSwitcher");
   const trigger = $("#orgTreeToggle");
   const panel = $("#orgTreePanel");
   const tree = $("#orgTreeList");
   if (!wrapper || !trigger || !panel || !tree) return;
-  const units = state.organization?.accessible || [];
+  const units = switchableTeams();
   const selected = state.organization?.selected;
   wrapper.classList.toggle("hidden", units.length === 0);
   syncOrganizationTreeExpansion(units, selected);
-  const selectedLabel = selected?.label_path || selected?.name || "";
+  const selectedLabel = (selected?.label_path || selected?.name || "") + (selected?.guest_only ? " · 访客" : selected?.read_only ? " · 只读" : "");
   const currentPath = $("#orgCurrentPath");
   if (currentPath) {
     currentPath.textContent = selectedLabel;
     currentPath.title = selectedLabel;
   }
   trigger.title = selectedLabel ? `当前：${selectedLabel}` : "切换团队";
-  trigger.disabled = units.length < 2;
+  trigger.disabled = !units.length;
+  $("#orgTreeScope")?.classList.toggle("hidden", units.length !== 1 || isGuest());
+  const ids = new Set(units.map(u => u.id));
+  const hasChildren = units.some(u => ids.has(u.parent_id));
+  for (const button of panel.querySelectorAll("#orgTreeCollapseAll, #orgTreeExpandAll")) {
+    button.classList.toggle("hidden", !hasChildren);
+  }
   trigger.setAttribute("aria-expanded", String(state.organizationTreeOpen));
   wrapper.classList.toggle("tree-open", state.organizationTreeOpen);
   panel.classList.toggle("hidden", !state.organizationTreeOpen);
@@ -340,7 +350,7 @@ function renderOrganizationSwitcher() {
 }
 
 async function selectOrganizationPath(path) {
-  const unit = state.organization?.accessible?.find((item) => item.path === path);
+  const unit = switchableTeams().find((item) => item.path === path);
   if (!unit) return;
   state.organizationTreeOpen = false;
   if (unit.path === state.organization?.selected?.path) {
@@ -350,6 +360,14 @@ async function selectOrganizationPath(path) {
   const url = new URL(window.location.href);
   url.pathname = unit.route;
   url.searchParams.set("view", state.currentPage);
+  if (unit.read_only || state.organization.selected?.read_only) {
+    // Start a fresh view when crossing a read-only boundary, including Back/Forward.
+    if (unit.read_only && !unit.read_modules.includes(state.currentPage)) {
+      url.searchParams.set("view", unit.read_modules[0]);
+    }
+    window.location.assign(url);
+    return;
+  }
   window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
   cancelDecision();
   $("#memberSearch").value = "";
@@ -384,6 +402,8 @@ function isGuest() {
 }
 
 function canAccessPage(id) {
+  const unit = state.organization?.selected;
+  if (unit?.read_only) return unit.read_modules.includes(id);
   if (id === "team-maps") return !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
   if (state.permissionPreview) return state.permissionPreview.modules.includes(id);
   if (isGuest()) return Array.isArray(state.permissions?.modules) && state.permissions.modules.includes(id);
@@ -399,6 +419,7 @@ function canManageLinks() {
 }
 
 function canOperate(moduleKey, action = "view") {
+  if (state.organization?.selected?.read_only) return action === "view" && canAccessPage(moduleKey);
   if (moduleKey === "team-maps") return canAccessPage(moduleKey) && Boolean(state.permissions?.operations?.[moduleKey]?.[action]);
   if (state.permissionPreview) return Boolean(state.permissionPreview.operations?.[moduleKey]?.[action]);
   if (isAdminAccount()) return true;
@@ -752,7 +773,7 @@ function applyAuthView() {
   $("#logoutBtn")?.classList.toggle("hidden", guest);
   $("#passwordBtn")?.classList.toggle("hidden", guest);
   $("#loginEntryBtn")?.classList.toggle("hidden", !guest || showLogin);
-  $("#reminderBtn")?.classList.toggle("hidden", guest);
+  $("#reminderBtn")?.classList.toggle("hidden", guest || Boolean(state.organization?.selected?.read_only));
   const viewModeBtn = $("#viewModeBtn");
   if (viewModeBtn) {
     viewModeBtn.classList.toggle("hidden", !isAdminAccount());
@@ -839,17 +860,20 @@ async function syncAuthState(force = false) {
   if (!force && now - lastAuthSyncAt < 15000) return;
   authSyncInFlight = true;
   const generation = authGeneration;
+  const requestedTeam = selectedOrganizationPath();
   lastAuthSyncAt = now;
   try {
     const data = await api("/api/me");
-    if (generation !== authGeneration) return;
+    if (generation !== authGeneration || requestedTeam !== selectedOrganizationPath()) return;
     if (state.user && !data.user) {
       await transitionToLoggedOut(true, true);
       toast("登录状态已结束，请重新登录");
       return;
     }
     if (data.user) {
-      const changedUser = !state.user || Number(state.user.id) !== Number(data.user.id);
+      const changedUser = !state.user || Number(state.user.id) !== Number(data.user.id)
+        || state.organization?.selected?.path !== data.organization?.selected?.path
+        || JSON.stringify(state.organization?.selected?.read_modules) !== JSON.stringify(data.organization?.selected?.read_modules);
       state.user = data.user;
       state.permissions = data.permissions || {};
       state.publicSettings = data.settings || state.publicSettings;
@@ -2788,6 +2812,35 @@ function updateUserBulkActionOptions() {
   execute.disabled = !action || (["type", "org"].includes(action) && !target.value);
 }
 
+function renderTeamReads(form, user) {
+  const panel = $("#accountTeamReads");
+  const options = $("#teamReadOptions");
+  const supported = Array.isArray(user.team_reads);
+  panel.open = false;
+  options.replaceChildren();
+  const modules = [["members","成员及讨论"],["releases","版本管理"]];
+  if (supported) options.innerHTML = state.orgUnits.map(unit => `
+    <div data-read-unit="${unit.id}">
+      <span>${escapeHtml(unit.label_path || unit.name)}</span>
+      ${modules.map(([key,label])=>`<label><input type="checkbox" value="${key}"
+          aria-label="${escapeHtml(unit.label_path || unit.name)} · ${label}"
+          ${user.team_reads.some(g=>g.org_id===unit.id && g.module===key)?"checked":""}>${label}</label>`).join("")}
+    </div>`).join("");
+  function sync() {
+    const home = form.elements.org_unit_id.value;
+    const type = state.userTypes.find(t=>t.key === form.elements.user_type.value);
+    panel.classList.toggle("hidden", !supported || form.elements.role.value !== "user");
+    for (const row of options.children) {
+      row.classList.toggle("hidden", row.dataset.readUnit === home);
+      for (const input of row.querySelectorAll("input")) {
+        input.disabled = !input.checked && !type?.permissions?.[input.value]?.view;
+      }
+    }
+  }
+  form.elements.org_unit_id.onchange = form.elements.role.onchange = form.elements.user_type.onchange = sync;
+  sync();
+}
+
 function openUserAccountModal(userId) {
   const user = state.users.find((item) => Number(item.id) === Number(userId));
   const form = $("#userAccountEditForm");
@@ -2808,6 +2861,7 @@ function openUserAccountModal(userId) {
   form.elements.user_type.value = user.user_type;
   form.elements.role.value = user.role || "user";
   form.elements.role.disabled = Number(user.id) === Number(state.user?.id);
+  renderTeamReads(form, user);
   form.elements.password.value = "";
   $("#userAccountModalTitle").textContent = `编辑账号：${user.display_name}`;
   const modal = $("#userAccountModal");
@@ -5255,7 +5309,7 @@ async function refreshAll() {
   applyAuthView();
   await refreshPageData(state.currentPage);
   // Reminders must not gate the visible page, and hidden modules load on entry.
-  if (!isGuest()) loadReminders().catch((error) => { if (error.name !== "AbortError") console.warn("Reminder refresh failed"); });
+  if (!isGuest() && !state.organization?.selected?.read_only) loadReminders().catch((error) => { if (error.name !== "AbortError") console.warn("Reminder refresh failed"); });
 }
 
 function reportFormError(form, error) {
@@ -5330,6 +5384,15 @@ async function submitProfileForm(form) {
 
 async function submitUserEditForm(form) {
   const data = formData(form);
+  const user = state.users.find(u => String(u.id) === form.dataset.userId);
+  if (Array.isArray(user?.team_reads)) {
+    const grants = [...form.querySelectorAll("#teamReadOptions input:checked")].map(input => ({
+      org_id:Number(input.closest("[data-read-unit]").dataset.readUnit), module:input.value,
+    })).filter(g=>data.role==="user" && g.org_id!==Number(data.org_unit_id));
+    if (grants.length!==user.team_reads.length || grants.some(g=>!user.team_reads.some(old=>old.org_id===g.org_id && old.module===g.module))) {
+      data.team_reads = grants;
+    }
+  }
   const response = await api(`/api/users/${form.dataset.userId}`, { method: "PATCH", body: JSON.stringify(data) });
   state.users = response.users || state.users;
   if (Number(form.dataset.userId) === Number(state.user?.id)) {
@@ -6361,6 +6424,9 @@ function bindEvents() {
   $("#orgTreeToggle")?.addEventListener("click", () => {
     state.organizationTreeOpen = !state.organizationTreeOpen;
     renderOrganizationSwitcher();
+    if (state.organizationTreeOpen && state.user && !isAdminAccount()) {
+      syncAuthState(true).catch(error => toast(error.message));
+    }
   });
   $("#orgTreePanel")?.addEventListener("click", async (event) => {
     event.stopPropagation();
@@ -6385,7 +6451,7 @@ function bindEvents() {
     renderOrganizationSwitcher();
   });
   $("#orgTreeExpandAll")?.addEventListener("click", () => {
-    const units = state.organization?.accessible || [];
+    const units = switchableTeams();
     const parentIds = new Set(units.map((unit) => Number(unit.parent_id)).filter(Boolean));
     state.expandedOrganizationIds = new Set(units.filter((unit) => parentIds.has(Number(unit.id))).map((unit) => Number(unit.id)));
     renderOrganizationSwitcher();
@@ -7301,6 +7367,7 @@ function bindEvents() {
       const form = $("#userAccountEditForm");
       if (suggestedOrgId && form?.elements.org_unit_id) {
         form.elements.org_unit_id.value = suggestedOrgId;
+        form.elements.org_unit_id.dispatchEvent(new Event("change"));
         toast("已填入 SSO 建议团队，保存账号后生效");
       }
       return;

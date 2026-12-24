@@ -10,7 +10,7 @@ from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get("TEAM_LOOP_TEST_BIN", ROOT / "target/debug/team-loop")).resolve()
-SUITES = ("feedback", "proxy", "team_moments", "organization_scope", "meeting_participants",
+SUITES = ("feedback", "proxy", "team_moments", "organization_scope", "member_switch", "meeting_participants",
           "meeting_batch", "thanks_insights", "team_maps", "releases", "process_flow", "forum",
           "morning_retention", "morning_followup", "sso", "performance", "concurrency")
 

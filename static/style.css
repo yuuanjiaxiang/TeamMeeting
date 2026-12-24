@@ -8419,6 +8419,14 @@ body[data-theme] .org-tree-icon-btn {
   box-shadow: none;
 }
 
+.org-tree-scope { display:block; padding:10px 4px 2px; color:#566782; border-top:1px solid #e1e7ef; }
+.team-read-editor { grid-column:1/-1; min-width:0; border-top:1px solid #dce4ee; padding:8px 0; }
+.team-read-editor summary { cursor:pointer; font-weight:650; color:#304baf; }
+#teamReadOptions { max-height:210px; overflow:auto; margin-top:8px; font-size:13px; }
+#teamReadOptions > div { display:grid; grid-template-columns:minmax(100px,1fr) 124px 93px; gap:6px; padding:7px 0; border-bottom:1px solid #edf1f6; }
+#teamReadOptions span { overflow-wrap:anywhere; }
+#teamReadOptions label { display:flex; align-items:center; gap:5px; margin:0; }
+#teamReadOptions input { width:15px; height:15px; min-height:0; margin:0; }
 .org-tree-list {
   max-height: min(360px, calc(100vh - 190px));
   overflow-y: auto;

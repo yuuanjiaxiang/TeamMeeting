@@ -74,6 +74,7 @@ fn save(ctx: &Ctx, target: Option<i64>) -> Result<String> {
                 "role",
                 "user_type",
                 "org_unit_id",
+                "team_reads",
             ]
             .iter()
             .any(|k| b.get(k).is_some())
@@ -178,6 +179,7 @@ fn save(ctx: &Ctx, target: Option<i64>) -> Result<String> {
             json!({"username":username,"role":role,"user_type":kind}),
         )
     };
+    crate::team_reads::save(ctx,key,unit)?;
     sync(db, key)?;
     ctx.audit().log(db, action, "user", key, msg, details)?;
     Ok(msg.into())
