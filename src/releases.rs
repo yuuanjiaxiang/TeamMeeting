@@ -17,11 +17,14 @@ const ORIGIN: &str = " JOIN rel_node o ON o.id=f.origin AND o.org=f.org";
 pub fn ready(db: &Connection) -> Result<bool> {
     Ok(count(db,"SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
         ('rel_version','rel_trunk','rel_node','rel_route','rel_revision','rel_feature','rel_ticket',
-         'rel_link','rel_pair','rel_strategy','rel_milestone')",[])?==11 &&
+         'rel_link','rel_pair','rel_strategy','rel_milestone','rel_sfds','rel_sfds_sync')",[])?==13 &&
         count(db,"SELECT (SELECT count(*) FROM pragma_table_info('rel_node') WHERE name IN ('follow_test_plan','follow_pack_plan','follow_version'))
              + (SELECT count(*) FROM pragma_table_info('rel_trunk') WHERE name IN ('inherit_from','follow_name'))
              + (SELECT count(*) FROM pragma_table_info('rel_feature') WHERE name='forked_at')
-             + (SELECT count(*) FROM pragma_table_info('rel_route') WHERE name='feature_test_plan')",[])?==7)
+             + (SELECT count(*) FROM pragma_table_info('rel_revision') WHERE name IN ('sfds_no','sfds_manual'))
+             + (SELECT count(*) FROM pragma_table_info('rel_ticket') WHERE name='sfds_auto')
+             + (SELECT count(*) FROM pragma_table_info('rel_link') WHERE name='sfds_auto')
+             + (SELECT count(*) FROM pragma_table_info('rel_route') WHERE name IN ('feature_test_plan','sfds_scope'))",[])?==12)
 }
 pub fn repair(db: &Connection) -> Result<()> {
     if ready(db)? {
@@ -49,6 +52,11 @@ pub fn repair(db: &Connection) -> Result<()> {
         ("rel_trunk", "follow_name", "INTEGER NOT NULL DEFAULT 0"),
         ("rel_feature", "forked_at", "TEXT"),
         ("rel_route", "feature_test_plan", "TEXT"),
+        ("rel_route", "sfds_scope", "TEXT"),
+        ("rel_revision", "sfds_no", "TEXT"),
+        ("rel_revision", "sfds_manual", "INTEGER NOT NULL DEFAULT 0"),
+        ("rel_ticket", "sfds_auto", "INTEGER NOT NULL DEFAULT 0"),
+        ("rel_link", "sfds_auto", "INTEGER NOT NULL DEFAULT 0"),
     ] {
         if count(
             db,

@@ -313,6 +313,7 @@ async fn run() -> Result<()> {
         maintenance: RwLock::new(()),
         snapshots: Mutex::new(()),
     });
+    app.legacy.start_sfds(&app.config);
     let listener = TcpListener::bind((host.as_str(), port)).await?;
     if app.config.environment != "gray" {
         let state = app.clone();

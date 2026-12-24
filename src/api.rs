@@ -166,7 +166,7 @@ pub fn dispatch(app: &App, c: &Call) -> Result<Response> {
             "GET",
             ["sso", "login" | "callback"]
             | ["auth", "oauth", "callback"]
-            | ["releases", "template"],
+            | ["releases", "template" | "sfds"],
         )
         | ("POST", ["sso", "diagnose"] | ["releases", "preview" | "apply" | "preset"]) => {
             drop(db);
@@ -281,6 +281,17 @@ pub fn dispatch(app: &App, c: &Call) -> Result<Response> {
         }
         _ => {
             let org = scope.ok_or_else(|| Error::bad("团队上下文缺失"))?;
+            // Share the importer's transaction and matching rules with the STAR worker.
+            // Ordinary release pages and teams without a catalog stay native.
+            if module == "releases"
+                && matches!(parts.get(1), Some(&("fork" | "target" | "origin" | "ticket" | "sr" | "trace" | "search")))
+                && ((method != "GET" && c.body()?.get("sfdsNo").is_some())
+                    || count(&tx,"SELECT EXISTS(SELECT 1 FROM rel_sfds WHERE org=?)",[org.id])? > 0)
+            {
+                tx.commit()?;
+                drop(db);
+                return app.legacy.call(cfg, c);
+            }
             // Keep authentication for the session, not for personal queries inside guest views.
             let guest = Actor { user: Value::Null, session: 0 };
             let ctx = Ctx {
@@ -314,6 +325,10 @@ pub fn dispatch(app: &App, c: &Call) -> Result<Response> {
         }
     };
     tx.commit()?;
+    if route == ("GET", "/api/me") && matches!(text(&actor.user["auth_source"]), "oauth2" | "oidc")
+        && data["organization"]["selected"]["read_only"] != true {
+        app.legacy.offer_sfds(cfg, c);
+    }
     Ok(Json(data).into_response())
 }
 

@@ -1,0 +1,11 @@
+{
+  "intervalMinutes": 30,
+  "teams": {
+    "ess/mo/rs": {
+      "pbiId": "2799",
+      "subSystem": "RS",
+      "listEndpoint": "auto",
+      "cookieNames": ["REPLACE_WITH_STAR_SSO_COOKIE_NAME"]
+    }
+  }
+}

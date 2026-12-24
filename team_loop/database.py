@@ -1,4 +1,5 @@
 from contextlib import closing
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from .common import *
@@ -1764,6 +1765,7 @@ def init_db():
         migrate_team_moments_permissions(conn)
         create_team_map_tables(conn)
         create_release_tables(conn)
+        conn.execute(Path(__file__).with_name("team_reads.sql").read_text(encoding="utf-8"))
         count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         if count == 0:
             admin_salt, admin_hash = make_hash("admin123")

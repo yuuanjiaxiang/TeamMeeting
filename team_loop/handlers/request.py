@@ -73,7 +73,7 @@ class RequestHandlerMixin:
                 return
             link_open = parsed.path.strip("/").split("/")
             if len(link_open) == 4 and link_open[:2] == ["api", "links"] and link_open[3] == "open" and method == "GET":
-                self.send_link_redirect(int(link_open[2]))
+                self.send_link_redirect(int(link_open[2]), parse_qs(parsed.query).get("org", [""])[0])
                 return
             moment_image = parsed.path.strip("/").split("/")
             if len(moment_image) == 3 and moment_image[:2] == ["api", "team-moment-images"] and method == "GET":
@@ -356,6 +356,10 @@ class RequestHandlerMixin:
     def organization_context_payload(self, user):
         with connect() as conn:
             context = self.organization_context(conn, user)
+            worker = getattr(self.server, "sfds_worker", None)
+            if worker and context["selected"] and not context["selected"].get("read_only") and self.path.split("?", 1)[0] in ("/api/me", "/api/org-context"):
+                worker.offer(conn, context["selected"], user, getattr(self, "current_session_id", None),
+                             self.headers.get("Cookie"))
         return {
             "selected": context["selected"],
             "accessible": context["accessible"],
@@ -373,10 +377,15 @@ class RequestHandlerMixin:
         self.close_connection = True
         self.end_headers()
 
-    def send_link_redirect(self, link_id):
+    def send_link_redirect(self, link_id, org_path=""):
         user = self.current_user(required=False)
-        self.require_module(user, "links")
         with connect() as conn:
+            unit = self.organization_context(conn, user, org_path)["selected"]
+            if unit.get("read_only"):
+                if "links" not in unit["read_modules"]:
+                    raise AppError(403, "当前团队无权查看链接")
+            else:
+                self.require_module(user, "links")
             link = conn.execute("SELECT id, title, url, invalid FROM links WHERE id=? AND deleted_at IS NULL", (link_id,)).fetchone()
             if not link:
                 raise AppError(404, "链接不存在")

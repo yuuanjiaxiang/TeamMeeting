@@ -7,6 +7,7 @@ import io
 import json
 import sys
 import traceback
+from types import SimpleNamespace
 from email.message import Message
 from urllib.parse import parse_qs, urlsplit
 
@@ -35,6 +36,10 @@ class DomainRequest(Handler):
     def dispatch(self):
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if self.command == "GET" and url.path == "/api/me":
+            if self.server.sfds_worker:
+                self.organization_context_payload(self.current_user())
+            return 200, {}, {}
         if self.command == "GET" and url.path in (
             "/api/sso/login", "/api/sso/callback", "/api/auth/oauth/callback"
         ):
@@ -62,6 +67,8 @@ class DomainRequest(Handler):
 def serve():
     source, sink = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr
+    from . import sfds_worker
+    server = SimpleNamespace(sfds_worker=sfds_worker.start() if "--sfds" in sys.argv else None)
     generation = None
     for line in source:
         request = json.loads(line)
@@ -72,7 +79,9 @@ def serve():
         if len(body) != request["size"]:
             break
         try:
-            status, headers, result = DomainRequest(request, body).dispatch()
+            handler = DomainRequest(request, body)
+            handler.server = server
+            status, headers, result = handler.dispatch()
             data = json.dumps(result, ensure_ascii=False, allow_nan=False).encode() if result is not None else b""
         except AppError as exc:
             status, headers, data = exc.status, {}, json.dumps({"error": exc.message}).encode()
@@ -84,6 +93,8 @@ def serve():
         sink.write((json.dumps([status, headers, len(data)]) + "\n").encode())
         sink.write(data)
         sink.flush()
+    if server.sfds_worker:
+        server.sfds_worker.close()
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ Read `docs/BRANCHES.md` before branch changes or deployment. `main` excludes the
 
 ## Start every task
 
+For STAR integration, read `docs/SFDS.md`. Keep the timer opt-in and unique per service. The Rust listener uses the local Python worker for catalog-aware matching. Match within one team, honor explicit revision choices (including detach), scope SRs by route and never rewrite confirmed package membership. Run `scripts/sfds_smoke_test.py`, `scripts/sfds_binding_smoke_test.py`, `node scripts/release_sfds_test.mjs` and the Rust `sfds_binding` contract against disposable data. Never commit intranet credentials or real snapshots.
+
 For release graph work, keep the Rust and Python `calendar?graph=1` queries aligned. Draw one lane per source feature even when it has no transfer plan or target. Route each merge to its own target ID; never treat a transfer, a merge and package confirmation as the same event. Check B/V11 (three lanes, B-F01 has three targets), target-only filters, and unscheduled creation with `node scripts/release_timeline_test.mjs` and `python scripts/releases_smoke_test.py`.
 
 Keep the date ruler pinned above the release graph and the trunk/feature rail pinned on the left. Render dates only in graph labels, tooltips and read-only schedules; preserve timestamps for editing and same-day ordering. Test scrolling on both axes and hover/focus a multi-target feature to verify its source and all visible returns highlight together.

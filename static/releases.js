@@ -3,6 +3,7 @@ import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, norm
 import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
+import { attachStar, filterSfds, sfdsDetails, sfdsPanel } from "./release-sfds.js?v=20261225-star";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
@@ -71,7 +72,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     root.innerHTML = `<section class="rl-panel">
       <header class="rl-toolbar">${releaseTabs(false)}
         <div data-team-trunks></div>
-        <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、分支、特性、SR 或问题单号"><div class="rl-results"></div></div>
+        <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、分支、特性、SFDS、SR 或问题单号"><div class="rl-results"></div></div>
         <div class="rl-actions">
           ${editable() ? '<button data-strategy>验证策略</button>' : ""}
           ${canImport() ? `<button data-import="plan">导入排期</button><button data-import="tickets">导入工单关联</button>
@@ -85,6 +86,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
         <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
+        <button data-sfds>特性库</button>
         <small class="rl-count"></small><small class="rl-key" hidden><b></b>拉出<b></b>转测<i></i>已合入<i></i>计划合入</small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
@@ -398,7 +400,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
 
   async function trace(id, feature = null, pending = "") {
     const g = generation, request = ++traceSeq;
-    const data = await api(base+"trace?"+query(feature ? {feature} : {id}));
+    const data = await api(base+"trace?"+query(feature ? {feature,...(pending ? {revision:pending} : {})} : {id}));
     if (!alive(g) || request !== traceSeq) return;
     requireLists(data,"关联详情","revisions","targets","links","related");
     if (data.serial !== calendar.serial) {
@@ -423,7 +425,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <div>${targets.map(t => `<button data-trace="${t.id}" class="${t.merged ? "merged" : ""}" aria-pressed="${id === t.id}">
           ${e(t.rev)} → ${label(t)} ${badge(t)}</button>`).join("") || "暂无目标包"}</div></div>`;
     if (feature && !pending && targets.length) return trace(targets[0].id);
-    if (!r) return show(title, graph+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
+    const sfds = (data.sfds || []).map(doc => sfdsDetails(doc,e)).join("");
+    if (!r) return show(title, graph+sfds+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
     const sr = links.filter(x => x.kind === "sr");
     const issues = links.filter(x => x.kind === "issue");
     const numbers = new Map(links.map(l=>[l.id,l.number]));
@@ -446,6 +449,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <div><label><input type="checkbox" name="planned" ${r.planned ? "checked" : ""}>计划带入</label>
         <label><input type="checkbox" name="confirmed" ${r.confirmed ? "checked" : ""} ${!r.packed ? "disabled" : ""}>确认随包${!r.packed ? "（待实际出包）" : ""}</label></div>
         <button class="rl-primary">保存合入记录</button></form></details>` : ""}
+      ${sfds}
       ${[["SR",sr],["问题单",issues]].map(([name, records]) => `<h3>${name} · ${records.length}</h3>
         ${records.map(l => ticket(l, r, related, partners.get(l.id))).join("")}`).join("")}`, true);
   }
@@ -480,24 +484,27 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     show("主干设置 · "+e(calendar.team),trunkSettings(data,e));
   }
 
-  async function openPreset(code,day="",action="preset") {
+  async function openPreset(code,day="",action="preset",initial="") {
     const editing = action==="origin" || action==="target";
     if (!calendar || !(action==="origin" ? editable() : canImport())) return;
     if (editing ? !traceDetail : $("dialog[open]")) return;
     const g = generation;
     const request = ++traceSeq;
-    const data = await api(base+"versions");
+    const [data, star] = await Promise.all([api(base+"versions"), action==="preset" ? null : api(base+"sfds")]);
     if (!alive(g) || request !== traceSeq || (!editing && $("dialog[open]"))) return;
     requireLists(data,"主干版本","versions");
     if (data.serial !== calendar.serial) return load();
     if (action!=="preset") {
       const convert = action==="convert";
-      const source = editing ? null : node;
-      if (!editing && (!source || source.route || source.id!==code)) return;
+      const source = editing || initial ? null : node;
+      if (!editing && !initial && (!source || source.route || source.id!==code)) return;
+      if (star.serial!==calendar.serial) return load();
+      if (initial && !star.items.some(d=>d.sfdsNo===initial)) return toast("特性库已更新，请刷新");
       const title = {origin:"编辑特性",target:"添加合入目标",fork:"拉出特性",convert:"转为特性分支"}[action];
-      const suffix = editing ? e(traceDetail.feature.code) : label(source);
+      const suffix = editing ? e(traceDetail.feature.code) : initial ? "STAR" : label(source);
       show(title+" · "+suffix,forkForm(e,source,data.versions,convert,editing ? traceDetail : null,action));
-      $(".rl-fork :is(select,input)")?.focus();
+      attachStar($(".rl-fork"),star.items,e,editing ? traceDetail : null,initial);
+      $(".rl-fork :is([name=version],[name=origin],[name=revision])")?.focus();
       return;
     }
     const catalog = {trunks:mainTrunks(),versions:data.versions,day};
@@ -615,6 +622,16 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!btn || btn.type === "submit" && btn.form) return;
     const d = btn.dataset;
     if ("close" in d) return close();
+    if ("sfds" in d) {
+      const g = generation, request = ++traceSeq;
+      const data = await api(base+"sfds");
+      if (!alive(g) || request !== traceSeq) return;
+      requireLists(data,"特性需求","items");
+      show("STAR 特性库",sfdsPanel(data,e,canImport()));
+      $("[data-sfds-filter]").focus();
+      return;
+    }
+    if (d.fromStar) { close(); return openPreset(null,"","fork",d.fromStar); }
     if ("trunks" in d) return openTrunks();
     if ("annual" in d) return loadYear(year || Number((center || today()).slice(0,4)));
     if ("timeline" in d) return year ? load(center,node?.id) : load();
@@ -644,7 +661,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if ("today" in d) return load(today());
     if (d.locate) return load(d.locate);
     if (d.branches) return expand(btn);
-    if (d.featureId) return trace(null, +d.featureId);
+    if (d.featureId) return trace(null, +d.featureId, d.pending);
     if ("node" in d) {
       const next = calendar.nodes.find(n => n.id === +d.node);
       if (next.forkCount) {
@@ -714,6 +731,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
   root.addEventListener("change", ev => change(ev.target).catch(error));
   root.addEventListener("input", ev => {
+    if (ev.target.matches("[data-sfds-filter]")) return filterSfds(ev.target);
     if (!ev.target.matches(".rl-find input")) return;
     hideSearch();
     const term = ev.target.value.trim();
@@ -737,6 +755,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     }
     if (op === "preset") body.rows = presetRows(form,year ? "" : trunk);
     if (["fork","target","origin"].includes(op)) {
+      if (body.sfdsNo && form.querySelector("[name=starSR]")) {
+        body.sfdsScope = values.getAll("starSR");
+        delete body.starSR;
+      }
       if (body.origin) body.origin = Number(body.origin);
       body.target = body.target ? Number(body.target) : null;
       if (form.dataset.convert) body.convert = Number(form.dataset.convert);

@@ -271,6 +271,10 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 以下接口以 `/api/releases/` 为前缀，使用本团队权限和 `X-Team-Org-Path`。读取结果含团队数据修订号 `serial`，PATCH 时带回，过期返回 409。
 
+[SFDS 后台同步](SFDS.md)按团队更新本地数据。GET sfds 返回 `items`（含 requirements 树、requirementsReady、versions）、`sync`（last_attempt、last_success、error、stats）及 `serial`。GET trace 按目标或 feature 与可选 revision 返回已匹配的 `sfds` 数组。GET search 支持 SFDS 编号。所有查询复用版本查看权限。
+
+POST fork、PATCH origin 可指定 `sfdsNo` 固定绑定，空字符串表示解除且不自动重绑；编辑时须传 `revision`。POST fork 或 target 有目标时可传 `sfdsNo` 与 `sfdsScope`（该特性的 SR 编号数组，空数组表示不带入自动 SR）。来源、目标及 SFDS 必须在当前团队，任何无效引用整笔回滚。
+
 | 方法与路径 | 用途 |
 |---|---|
 | GET trunks | 需新增和编辑权限。返回本团队 trunks、直属上级 parent、可继承主干 available（仅 code、name）和 serial。根团队 parent 为空 |

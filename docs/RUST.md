@@ -18,7 +18,8 @@ Linux 默认启动 `team-loop`。浏览器继续使用现有地址、页面、Co
 只有以下接口会交给 Python 兼容进程，其余未注册路径直接返回 404。
 
 - 企业登录使用 `GET /api/sso/login`、`GET /api/sso/callback`、`GET /api/auth/oauth/callback` 和 `POST /api/sso/diagnose`。Rust 校验并保存配置，配置变更或恢复备份后各进程在下一次请求时刷新缓存。
-- 版本管理使用 `GET /api/releases/template`、`POST /api/releases/preset`、`POST /api/releases/preview` 和 `POST /api/releases/apply`。表单预设与文件导入共用同一个校验和写入流程。
+- 版本管理使用 `GET /api/releases/template`、`GET /api/releases/sfds`、`POST /api/releases/preset`、`POST /api/releases/preview` 和 `POST /api/releases/apply`。已有 STAR 快照的团队将 fork、target、origin、ticket、sr、trace、search 交给同一套 Python 匹配与校验逻辑，排期图仍由 Rust 读取。
+- 配置 `TEAM_LOOP_SFDS_CONFIG` 时额外启动一个独立的本地同步进程，不开放新端口。文件配置可主动同步；共享登录方式通过授权用户访问本团队的 `/api/me` 唤醒。未配置时不启动。见 [STAR 配置](SFDS.md)。
 
 ## 构建与识别
 

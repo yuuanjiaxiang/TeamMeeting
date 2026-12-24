@@ -1,12 +1,18 @@
 """Each team has its own release records, including any inherited plans."""
 
 # Existing records are local by default, even if an ancestor uses the same codes.
-PLAN_COLUMNS = {
+EXTRA_COLUMNS = {
+    "revision": {"sfds_no": "TEXT", "sfds_manual": "INTEGER NOT NULL DEFAULT 0"},
+    "route": {"sfds_scope": "TEXT"},
+    "ticket": {"sfds_auto": "INTEGER NOT NULL DEFAULT 0"},
+    "link": {"sfds_auto": "INTEGER NOT NULL DEFAULT 0"},
     "trunk": {"inherit_from": "INTEGER REFERENCES org_units(id)", "follow_name": "INTEGER NOT NULL DEFAULT 0"},
     "node": {f"follow_{field}": "INTEGER NOT NULL DEFAULT 0" for field in ("version", "pack_plan", "test_plan")},
 }
 
 TABLES = {
+    "sfds": "number TEXT NOT NULL, document TEXT NOT NULL, UNIQUE(org,number)",
+    "sfds_sync": "last_success TEXT, last_attempt TEXT, error TEXT, stats TEXT, UNIQUE(org)",
     "trunk": "code TEXT NOT NULL, name TEXT NOT NULL, UNIQUE(org,code)",
     "node": """trunk TEXT NOT NULL, code TEXT NOT NULL, version TEXT NOT NULL,
         pack_plan TEXT, packed TEXT, test_plan TEXT, tested TEXT, status TEXT,
@@ -38,7 +44,7 @@ def ensure_release_schema(conn):
     present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'rel_*'")}
     if (expected <= present
             and all(set(fields) <= {r[1] for r in conn.execute(f"PRAGMA table_info(rel_{table})")}
-                    for table, fields in PLAN_COLUMNS.items())
+                    for table, fields in EXTRA_COLUMNS.items())
             and any(r[1] == "feature_test_plan" for r in conn.execute("PRAGMA table_info(rel_route)"))
             and any(r[1] == "forked_at" for r in conn.execute("PRAGMA table_info(rel_feature)"))):
         return
@@ -53,7 +59,7 @@ def create_release_tables(conn):
     for table, fields in TABLES.items():
         conn.execute(f"""CREATE TABLE IF NOT EXISTS rel_{table} (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), {fields})""")
-    for table, fields in PLAN_COLUMNS.items():
+    for table, fields in EXTRA_COLUMNS.items():
         present = {r[1] for r in conn.execute(f"PRAGMA table_info(rel_{table})")}
         for key, definition in fields.items():
             if key not in present:

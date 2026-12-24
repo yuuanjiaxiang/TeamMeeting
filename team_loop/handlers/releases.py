@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from .. import release_queries as queries
+from .. import release_queries as queries, release_sfds
 from ..common import AppError, connect, read_json
 from ..database import write_audit
 from ..release_calendar import milestone, year
@@ -15,7 +15,7 @@ from ..release_flow import add_target, date_value, fork_feature, update_node, up
 from ..release_schema import ensure_release_schema
 from ..release_trunks import advance, catalog, create_trunk, inherit, propagate
 
-READS = {"calendar": queries.calendar, "year": year, "trunks": catalog, "package": queries.package, "trace": queries.trace,
+READS = {"sfds": release_sfds.catalog, "calendar": queries.calendar, "year": year, "trunks": catalog, "package": queries.package, "trace": queries.trace,
          "search": queries.search, "branches": queries.branches, "versions": queries.versions}
 CORRECTIONS = {"node": update_node, "ticket": update_ticket, "origin": update_origin}
 
@@ -96,7 +96,7 @@ def edit(db, org, op, body):
         check_link(record, methods(db, org), row)
     except InvalidRow as exc:
         raise AppError(400, "：".join(exc.args)) from exc
-    db.execute("""UPDATE rel_link SET strategy=:strategy, verification=:verification, delivery=:delivery,
+    db.execute("""UPDATE rel_link SET sfds_auto=0, strategy=:strategy, verification=:verification, delivery=:delivery,
         verified_at=:verified_at, delivered_at=:delivered_at, evidence=:evidence WHERE org=:org AND id=:id""",
         dict(record, org=org, id=body["id"]))
 
@@ -162,6 +162,14 @@ class ReleaseHandlerMixin:
                 result = READS[op](db, org, options)
                 if op in {"calendar", "year"}:
                     result["team"] = unit["name"]
+                    worker = getattr(self.server, "sfds_worker", None)
+                    if worker and not unit.get("read_only"):
+                        worker.offer(db, unit, user, getattr(self, "current_session_id", None), self.headers.get("Cookie"))
+                    result["sfds"] = release_sfds.summary(db, org)
+                    if not result["sfds"] and worker and unit["path"].lower() in worker.teams:
+                        result["sfds"] = {"pending": True}
+                if op == "trace":
+                    result["sfds"] = release_sfds.for_feature(db, org, result["feature"]["id"], options)
                 return dict(result, serial=serial)
             if changing and (type(body.get("serial")) is not int or body["serial"] != serial):
                 raise AppError(409, "版本数据已更新，请刷新后重试")
@@ -199,6 +207,12 @@ class ReleaseHandlerMixin:
             else:
                 edit(db, org, op, body)
                 report, metadata = {}, {"id": body.get("id")}
+            if op in {"apply", "preset", "fork", "target", "origin"}:
+                if op in {"fork", "target", "origin"}:
+                    release_sfds.bind(db, org, op, body, report)
+                    if "sfdsNo" in report:
+                        metadata["sfdsNo"] = report["sfdsNo"]
+                release_sfds.reconcile(db, org)
             advance(db, org)
             if op in {"inherit", "preset", "apply", "node", "fork"}:
                 propagate(db, org, user)

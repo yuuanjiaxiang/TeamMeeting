@@ -37,10 +37,34 @@ pub fn upgrade(config: &Config) -> Result<()> {
 #[derive(Default)]
 pub struct Pool {
     workers: [Mutex<Option<Worker>>; 4],
+    sync: Mutex<Option<Worker>>,
     next: AtomicUsize,
     generation: AtomicUsize,
 }
 impl Pool {
+    // Only this process hosts the periodic timer. Interactive imports and SSO
+    // never share its stdin or wait for a STAR network request.
+    pub fn start_sfds(&self, cfg: &Config) {
+        if env::var_os("TEAM_LOOP_SFDS_CONFIG").is_none_or(|s| s.is_empty()) { return; }
+        if let Ok(mut slot) = self.sync.lock() {
+            *slot = Worker::spawn_mode(cfg, true).map_err(|_| eprintln!("SFDS worker failed to start")).ok();
+        }
+    }
+
+    pub fn offer_sfds(&self, cfg: &Config, call: &Call) {
+        if env::var_os("TEAM_LOOP_SFDS_CONFIG").is_none_or(|s| s.is_empty()) { return; }
+        let Ok(mut slot) = self.sync.try_lock() else { return };
+        if slot.as_mut().is_none_or(|w| !matches!(w.child.try_wait(), Ok(None))) {
+            *slot = Worker::spawn_mode(cfg, true).ok();
+        }
+        if let Some(worker) = slot.as_mut() {
+            if worker.send(call, 0).is_err() {
+                *slot = None;
+                eprintln!("SFDS worker unavailable");
+            }
+        }
+    }
+
     // Invalidate every worker's discovery/connection cache without interrupting
     // an in-flight request or replaying writes.
     pub fn invalidate_sso(&self) {
@@ -84,8 +108,13 @@ impl Drop for Worker {
 }
 impl Worker {
     fn spawn(config: &Config) -> Result<Self> {
-        let mut child = python(config)
-            .args(["-u", "-m", "team_loop.compat"])
+        Self::spawn_mode(config, false)
+    }
+    fn spawn_mode(config: &Config, sync: bool) -> Result<Self> {
+        let mut command = python(config);
+        command.args(["-u", "-m", "team_loop.compat"]);
+        if sync { command.arg("--sfds"); }
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?;

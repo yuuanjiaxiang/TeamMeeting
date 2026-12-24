@@ -1,5 +1,7 @@
 # Team Loop 二次开发指南
 
+[SFDS 定时同步](SFDS.md)由 `team_loop/sfds_worker.py` 调度。`star_sfds.py` 负责固定域名请求、翻页和字段提取，`release_sfds.py` 负责团队快照、历史保留和本地关联，`static/release-sfds.js` 展示清单。使用 `python scripts/sfds_smoke_test.py` 和 `node scripts/release_sfds_test.mjs` 验证模拟接口、定时刷新、完成跳过和清单筛选。
+
 `src/releases/trunks.rs` 和兼容模块 `team_loop/release_trunks.py` 共用 `team_loop/sync_plans.sql` 维护主干和继承。只沿组织树中主动选择的直属上下级关系同步，在上级写事务内更新下级计划、修订号和审计记录。手动表单和导入器按实际变动的字段停止跟随。移动组织时清除旧继承关系。新增主干写入口也应调用 `propagate`，避免绕过下级同步。用 `python scripts/releases_smoke_test.py` 检查多级同步、独立改期、撤销和移动团队。
 
 版本日历由 `static/release-calendar.js` 和 `release-calendar.css` 渲染。切换年份时通过 `src/releases.rs`（兼容实现为 `team_loop/release_calendar.py`） 一次读取全年转测和标记，按团队本地日期归组。日历内的版本预设复用原排期表单和接口，手动标签独立保存。运行 `node scripts/release_calendar_test.mjs` 检查闰年、跨年、同日转测优先显示和只读入口。

@@ -1,7 +1,7 @@
 import { filterMembers } from "./member-directory.js";
 import { bindInteractions, cancelDecision, confirmAction, editEvidence, clearFormError, showFormError } from "./ui.js";
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261223-compact";
+import { createReleases } from "./releases.js?v=20261225-star";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -4968,7 +4968,7 @@ function renderLinks() {
           <tr class="${Number(link.invalid) === 1 ? "link-invalid" : ""}">
             <td>
               <div class="link-single-line link-name-line" title="${escapeHtml(link.title)}">
-                ${Number(link.invalid) === 1 ? `<strong>${escapeHtml(link.title)}</strong>` : `<a class="link-title" href="/api/links/${link.id}/open" target="_blank" rel="noopener noreferrer">${escapeHtml(link.title)}</a>`}
+                ${Number(link.invalid) === 1 ? `<strong>${escapeHtml(link.title)}</strong>` : `<a class="link-title" href="/api/links/${link.id}/open?org=${encodeURIComponent(selectedOrganizationPath())}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.title)}</a>`}
                 <span class="tag link-tag ${linkTagTone(link.category, 0)}">${escapeHtml(link.category || "通用")}</span>
                 ${Number(link.pinned) === 1 ? '<span class="pill link-pinned-pill">置顶</span>' : ""}
                 ${Number(link.invalid) === 1 ? '<span class="pill warn">失效</span>' : ""}
@@ -4984,7 +4984,7 @@ function renderLinks() {
               <div class="link-single-line" title="${escapeHtml(addressText)}">
                 ${Number(link.invalid) === 1
                   ? `<span class="link-url disabled">${escapeHtml(link.url)}</span>`
-                  : `<a class="link-url" href="/api/links/${link.id}/open" target="_blank" rel="noreferrer">${escapeHtml(link.url)}</a>`}
+                  : `<a class="link-url" href="/api/links/${link.id}/open?org=${encodeURIComponent(selectedOrganizationPath())}" target="_blank" rel="noreferrer">${escapeHtml(link.url)}</a>`}
               </div>
             </td>
             <td><span title="${escapeHtml(link.last_clicked_at || "")}">${Number(link.click_count || 0)} 次</span></td>

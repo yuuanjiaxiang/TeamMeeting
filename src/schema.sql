@@ -323,7 +323,7 @@ CREATE TABLE rel_feature (
 CREATE TABLE rel_link (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), ticket INTEGER NOT NULL REFERENCES rel_ticket(id), route INTEGER NOT NULL REFERENCES rel_route(id),
         strategy TEXT, verification TEXT, delivery TEXT, verified_at INTEGER REFERENCES rel_node(id),
-        delivered_at INTEGER REFERENCES rel_node(id), evidence TEXT, UNIQUE(org,ticket,route));
+        delivered_at INTEGER REFERENCES rel_node(id), evidence TEXT, sfds_auto INTEGER NOT NULL DEFAULT 0, UNIQUE(org,ticket,route));
 CREATE TABLE rel_milestone (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), day TEXT NOT NULL, time TEXT NOT NULL, label TEXT NOT NULL,
         version TEXT NOT NULL, note TEXT NOT NULL, deleted_at TEXT);
@@ -335,18 +335,22 @@ CREATE TABLE rel_pair (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), sr_link INTEGER NOT NULL REFERENCES rel_link(id), issue_link INTEGER NOT NULL REFERENCES rel_link(id),
         UNIQUE(org,sr_link,issue_link));
 CREATE TABLE rel_revision (
-            id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), feature INTEGER NOT NULL REFERENCES rel_feature(id), code TEXT NOT NULL,
+            id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), feature INTEGER NOT NULL REFERENCES rel_feature(id), code TEXT NOT NULL, sfds_no TEXT, sfds_manual INTEGER NOT NULL DEFAULT 0,
         UNIQUE(org,feature,code));
 CREATE TABLE rel_route (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), revision INTEGER NOT NULL REFERENCES rel_revision(id),
         target INTEGER NOT NULL REFERENCES rel_node(id), plan TEXT, merged TEXT,
         planned INTEGER NOT NULL DEFAULT 1, confirmed INTEGER NOT NULL DEFAULT 0,
-        feature_test_plan TEXT, UNIQUE(org,revision,target));
+        feature_test_plan TEXT, sfds_scope TEXT, UNIQUE(org,revision,target));
+CREATE TABLE rel_sfds (
+            id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), number TEXT NOT NULL, document TEXT NOT NULL, UNIQUE(org,number));
+CREATE TABLE rel_sfds_sync (
+            id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), last_success TEXT, last_attempt TEXT, error TEXT, stats TEXT, UNIQUE(org));
 CREATE TABLE rel_strategy (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), name TEXT NOT NULL, UNIQUE(org,name));
 CREATE TABLE rel_ticket (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), kind TEXT NOT NULL, source TEXT NOT NULL, number TEXT NOT NULL,
-        title TEXT NOT NULL, progress TEXT, UNIQUE(org,kind,source,number));
+        title TEXT NOT NULL, progress TEXT, sfds_auto INTEGER NOT NULL DEFAULT 0, UNIQUE(org,kind,source,number));
 CREATE TABLE rel_trunk (
             id INTEGER PRIMARY KEY, org INTEGER NOT NULL REFERENCES org_units(id), code TEXT NOT NULL, name TEXT NOT NULL, inherit_from INTEGER REFERENCES org_units(id), follow_name INTEGER NOT NULL DEFAULT 0, UNIQUE(org,code));
 CREATE TABLE rel_version (
@@ -468,6 +472,12 @@ CREATE TABLE team_posts (
                 deleted_by INTEGER REFERENCES users(id),
                 created_at TEXT NOT NULL
             , org_unit_id INTEGER);
+CREATE TABLE team_read_grants (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    org_id INTEGER NOT NULL REFERENCES org_units(id) ON DELETE CASCADE,
+    module TEXT NOT NULL CHECK(module IN ('members','releases')),
+    PRIMARY KEY (user_id, org_id, module)
+);
 CREATE TABLE team_reply_reactions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 reply_id INTEGER NOT NULL REFERENCES team_post_replies(id) ON DELETE CASCADE,

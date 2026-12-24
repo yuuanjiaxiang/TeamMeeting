@@ -8,7 +8,12 @@ pub fn open(db: &mut Connection, call: &Call, raw: &str) -> Result<Response> {
     let key = raw.parse::<i64>().map_err(|_| Error::bad("链接编号无效"))?;
     let actor = Actor::load(db, call)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    actor.require(&tx, "links", "GET")?;
+    let org = crate::org::Org::load(&tx, &actor.user, call.q("org"))?;
+    if org.selected["read_only"] == true {
+        crate::team_reads::allow(&org, "GET", "links")?;
+    } else {
+        actor.require(&tx, "links", "GET")?;
+    }
     let link = one(
         &tx,
         "SELECT url,invalid FROM links WHERE id=? AND deleted_at IS NULL",

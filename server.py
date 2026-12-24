@@ -5,6 +5,7 @@ deployment commands and ``import server`` integrations keep working.
 """
 
 from team_loop import *
+from team_loop import sfds_worker
 
 
 def main():
@@ -23,10 +24,15 @@ def main():
     server = BoundedThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Team Loop 已启动：http://{args.host}:{args.port}")
     print(f"运行环境：{DEPLOY_ENV}；发布版本：{RELEASE_ID}；数据库：{DB_PATH}；最大并发请求：{HTTP_MAX_WORKERS}")
+    server.sfds_worker = sfds_worker.start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\n已停止")
+    finally:
+        if server.sfds_worker:
+            server.sfds_worker.close()
+        server.server_close()
 
 
 if __name__ == "__main__":

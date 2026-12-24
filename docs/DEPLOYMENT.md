@@ -122,6 +122,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\deploy.ps1 -Action Sto
 | `TEAM_LOOP_ENV` | `development`、`gray` 或 `production` |
 | `TEAM_LOOP_RELEASE` | 健康接口显示的发布版本 |
 | `TEAM_LOOP_SSO_CLIENT_SECRET` | OAuth2 Client Secret，推荐使用环境变量而非写入数据库 |
+| `TEAM_LOOP_SFDS_CONFIG` | 可选的 [SFDS 后台同步配置](SFDS.md) 文件绝对路径。未设置时关闭，启用后默认每 30 分钟刷新 |
 | `TEAM_LOOP_SSO_HTTP_POOL_SIZE` | 每个身份平台 Origin 的最大复用连接数，默认 32 |
 | `TEAM_LOOP_SSO_HTTP_TIMEOUT_SECONDS` | SSO 建连、响应和连接池等待超时，默认 12 秒 |
 | `TEAM_LOOP_SSO_HTTP_IDLE_SECONDS` | SSO 空闲连接保留时间，默认 60 秒 |
