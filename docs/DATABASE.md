@@ -215,6 +215,8 @@ python scripts\db_snapshot.py `
 
 ## 版本管理
 
+`rel_sfds` 按团队和 SFDS 编号存放特性、需求树和详情完整标记。`rel_sfds_sync` 记录各团队上次尝试和成功时间、计数及脱敏错误。`rel_revision.sfds_no` 记录匹配结果。`rel_ticket.sfds_auto` 和 `rel_link.sfds_auto` 标识自动导入数据，旧记录默认为人工维护。同步不存储 Cookie 和上游人员资料。网络查询完成后按团队原子提交，业务数据有变动时更新修订号并记录审计。
+
 各子系统使用组织树的团队 ID。主干按 `(org, code)` 唯一，节点按 `(org, trunk, code)` 唯一。`rel_trunk.inherit_from` 记录选中的直属上级 ID。主干的 `follow_name` 及节点的 `follow_version`、`follow_pack_plan`、`follow_test_plan` 分别控制自动跟随。旧数据默认独立。同步保留本地节点 ID，撤销日期时仍保留引用，实际交付和工单始终在本团队内维护。
 
 `rel_milestone` 仅存人工日历标记。按 `org, day, time, label, version` 对未删除记录建立唯一索引，空时间表示全天，`note` 为备注。删除时写入 `deleted_at`。年历直接读取现有主干、特性的转测时间，不复制排期。手动标记与正式排期共用团队修订号，修改标记只更新标记记录、修订号和审计日志。

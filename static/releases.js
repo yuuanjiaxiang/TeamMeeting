@@ -2,6 +2,7 @@ import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, norm
 import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
+import { filterSfds, sfdsDetails, sfdsPanel } from "./release-sfds.js?v=20261224";
 
 const scopes = { plan: "计划带入", actual: "实际随包", missing: "计划未随包" };
 const base = "/api/releases/";
@@ -71,7 +72,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       <header class="rl-bar">${releaseTabs(false)}
         <div data-team-trunks></div>
         <select aria-label="版本分支" data-trunk><option value="">全部分支</option></select>
-        <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、分支、特性、SR 或问题单号"><div class="rl-results"></div></div>
+        <div class="rl-find"><input type="search" aria-label="跨版本查找" maxlength="100" placeholder="搜索版本、特性、SFDS、SR 或问题单号"><div class="rl-results"></div></div>
         ${editable() ? '<button data-strategy>验证策略</button>' : ""}
         ${canImport() ? `<button data-import="plan">导入排期</button><button data-import="tickets">导入工单关联</button>
           <button class="rl-primary" data-preset>＋ 预设版本</button>` : ""}
@@ -82,6 +83,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
         <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
+        <button data-sfds hidden>特性需求清单</button>
         <small class="rl-count"></small><small class="rl-hint">左右拖动查看前后版本</small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
@@ -204,6 +206,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-team-trunks]").innerHTML = trunkButton(data.team,canImport(),e);
     $("[data-trunk]").innerHTML = '<option value="">全部分支</option>'+data.trunks.map(t=>
       `<option value="${e(t.code)}" ${t.code===trunk?"selected":""}>${e(t.code)}${t.inherit_from?" · 继承":""}</option>`).join("");
+    $("[data-sfds]").hidden = !data.sfds;
+    $("[data-sfds]").textContent = data.sfds?.error ? "特性需求清单 · 待同步" : "特性需求清单";
     $(".rl-count").textContent = data.feature_plans.length
       ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
       : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
@@ -347,7 +351,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
 
   async function trace(id, feature = null, pending = "") {
     const g = generation, request = ++traceSeq;
-    const data = await api(base+"trace?"+query(feature ? {feature} : {id}));
+    const data = await api(base+"trace?"+query(feature ? {feature,...(pending ? {revision:pending} : {})} : {id}));
     if (!alive(g) || request !== traceSeq) return;
     requireLists(data,"关联详情","revisions","targets","links","related");
     if (data.serial !== calendar.serial) {
@@ -372,7 +376,8 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <div>${targets.map(t => `<button data-trace="${t.id}" class="${t.merged ? "merged" : ""}" aria-pressed="${id === t.id}">
           ${e(t.rev)} → ${label(t)} ${badge(t)}</button>`).join("") || "暂无目标包"}</div></div>`;
     if (feature && !pending && targets.length) return trace(targets[0].id);
-    if (!r) return show(title, graph+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
+    const sfds = (data.sfds || []).map(doc => sfdsDetails(doc,e)).join("");
+    if (!r) return show(title, graph+sfds+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
     const sr = links.filter(x => x.kind === "sr");
     const issues = links.filter(x => x.kind === "issue");
     const numbers = new Map(links.map(l=>[l.id,l.number]));
@@ -395,6 +400,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <div><label><input type="checkbox" name="planned" ${r.planned ? "checked" : ""}>计划带入</label>
         <label><input type="checkbox" name="confirmed" ${r.confirmed ? "checked" : ""} ${!r.packed ? "disabled" : ""}>确认随包${!r.packed ? "（待实际出包）" : ""}</label></div>
         <button class="rl-primary">保存合入记录</button></form></details>` : ""}
+      ${sfds}
       ${[["SR",sr],["问题单",issues]].map(([name, records]) => `<h3>${name} · ${records.length}</h3>
         ${records.map(l => ticket(l, r, related, partners.get(l.id))).join("")}`).join("")}`, true);
   }
@@ -554,6 +560,15 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!btn || btn.type === "submit" && btn.form) return;
     const d = btn.dataset;
     if ("close" in d) return close();
+    if ("sfds" in d) {
+      const g = generation, request = ++traceSeq;
+      const data = await api(base+"sfds");
+      if (!alive(g) || request !== traceSeq) return;
+      requireLists(data,"特性需求","items");
+      show("特性需求清单",sfdsPanel(data,e));
+      $("[data-sfds-filter]").focus();
+      return;
+    }
     if ("trunks" in d) return openTrunks();
     if ("annual" in d) return loadYear(year || Number((center || today()).slice(0,4)));
     if ("timeline" in d) return year ? load(center,node?.id) : load();
@@ -580,7 +595,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if ("today" in d) return load(today());
     if (d.locate) return load(d.locate);
     if (d.branches) return expand(btn);
-    if (d.featureId) return trace(null, +d.featureId);
+    if (d.featureId) return trace(null, +d.featureId, d.pending);
     if ("node" in d) return selectNode(calendar.nodes.find(n => n.id === +d.node));
     if ("sub" in d) { sub = d.sub; page = 1; return list(); }
     if ("scope" in d) { scope = d.scope; page = 1; return list(); }
@@ -643,6 +658,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
   root.addEventListener("change", ev => change(ev.target).catch(error));
   root.addEventListener("input", ev => {
+    if (ev.target.matches("[data-sfds-filter]")) return filterSfds(ev.target);
     if (!ev.target.matches(".rl-find input")) return;
     hideSearch();
     const term = ev.target.value.trim();

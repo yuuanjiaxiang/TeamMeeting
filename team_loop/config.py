@@ -34,6 +34,7 @@ DATA_DIR = Path(os.environ.get("TEAM_LOOP_DATA_DIR") or (ROOT / "data")).resolve
 DB_PATH = Path(os.environ.get("TEAM_LOOP_DB_PATH") or (DATA_DIR / "weekly_team.db")).resolve()
 BACKUP_DIR = Path(os.environ.get("TEAM_LOOP_BACKUP_DIR") or (DATA_DIR / "backups")).resolve()
 DEPLOY_ENV = (os.environ.get("TEAM_LOOP_ENV") or "development").strip().lower()
+SFDS_CONFIG = (os.environ.get("TEAM_LOOP_SFDS_CONFIG") or "").strip()
 RELEASE_ID = (os.environ.get("TEAM_LOOP_RELEASE") or "local").strip()
 TRUST_PROXY = (os.environ.get("TEAM_LOOP_TRUST_PROXY") or "").strip().lower() in {"1", "true", "yes", "on"}
 REQUIRE_HTTPS = (os.environ.get("TEAM_LOOP_REQUIRE_HTTPS") or "0").strip().lower() in {"1", "true", "yes", "on"}

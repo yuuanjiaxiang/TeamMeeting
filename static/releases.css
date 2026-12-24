@@ -312,3 +312,17 @@
   #releases .rl-bar:has([data-preset]) .rl-find { order:1; flex-basis:100%; max-width:none; }
   #releases .rl-bar [data-strategy] { margin-left:auto; }
 }
+
+/* Local STAR catalog and feature-level requirement tree. */
+#releases dialog:has(.rl-sfds) { width:min(900px,94vw); }
+#releases .rl-sfds { display:grid; gap:13px; min-width:0; }
+#releases .rl-sfds-list { max-height:62dvh; overflow:auto; scrollbar-gutter:stable; }
+#releases [data-sfds-item] { padding:13px 6px; border-top:1px solid var(--rl-rule); }
+#releases [data-sfds-item] > div { padding:5px 0 0 16px; }
+#releases .rl-sfds-item summary { display:list-item; line-height:1.6; }
+#releases .rl-sfds-item summary .rl-tag { float:right; margin-left:10px; }
+#releases .rl-sfds-item summary small { display:block; padding-left:16px; }
+#releases .rl-sfds-item ul { list-style:none; border-left:2px solid #d6dfed; padding:0 0 0 14px; margin:7px 0 4px 8px; }
+#releases .rl-sfds-item li { font-size:13px; margin:6px 0; }
+#releases .rl-sfds-item li small { margin-left:6px; }
+#releases .rl-sfds-item li b { color:#2748a1; margin-right:6px; }

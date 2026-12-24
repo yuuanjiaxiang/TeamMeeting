@@ -108,7 +108,8 @@ def timestamp(s, field):
 
 class Importer:
     """Cache natural-key lookups. Preview creates virtual negative ids, never takes a write lock."""
-    def __init__(self, conn, org, apply):
+    def __init__(self, conn, org, apply, *, sfds_auto=False):
+        self.sfds_auto = sfds_auto
         self.conn, self.org, self.apply = conn, org, apply
         self.cache, self.seen, self.supplied = {}, set(), {}
         # Preview sees virtual records while apply sees its own SQL writes. Resolve
@@ -141,6 +142,15 @@ class Importer:
         key = (table, tuple(identity.items()))
         old = self.get(table, identity)
         fields = {k: v for k, v in patch.items() if v is not None and v != ""}
+        if table in ("ticket", "link"):
+            if self.sfds_auto:
+                if not old:
+                    fields["sfds_auto"] = 1
+                elif not old["sfds_auto"]:
+                    # Reuse manual records with their original descriptions and local status.
+                    return old
+            elif old.get("sfds_auto") and (table == "link" or fields):
+                fields["sfds_auto"] = 0
         prior = self.supplied.setdefault(key, {})
         if any(k in prior and prior[k] != v for k, v in fields.items()):
             raise InvalidRow("编号" if table == "ticket" else "特性编号", "同一编号的基本信息不一致")

@@ -349,6 +349,10 @@ class RequestHandlerMixin:
     def organization_context_payload(self, user):
         with connect() as conn:
             context = self.organization_context(conn, user)
+            worker = getattr(self.server, "sfds_worker", None)
+            if worker and context["selected"] and self.path.split("?", 1)[0] in ("/api/me", "/api/org-context"):
+                worker.offer(conn, context["selected"], user, getattr(self, "current_session_id", None),
+                             self.headers.get("Cookie"))
         return {
             "selected": context["selected"],
             "accessible": context["accessible"],

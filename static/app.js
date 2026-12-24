@@ -1,5 +1,5 @@
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261220-calendar";
+import { createReleases } from "./releases.js?v=20261224-sfds";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";

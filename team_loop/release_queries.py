@@ -167,14 +167,14 @@ def search(db, org, query):
         {DATE} AS stamp, f.code, f.name, v.code AS rev
         FROM rel_feature f JOIN rel_node n ON n.id=f.origin AND n.org=f.org
         JOIN rel_revision v ON v.org=f.org AND v.feature=f.id
-        WHERE f.org=? AND instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?))
+        WHERE f.org=? AND instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code||' '||coalesce(v.sfds_no,'')),lower(?))
         AND NOT EXISTS (SELECT 1 FROM rel_route r WHERE r.org=f.org AND r.revision=v.id)
         ORDER BY f.code=? DESC,stamp DESC LIMIT 12""", (org, term, term))))
     result.extend(rows_to_list(db.execute(f"""SELECT r.id AS route,r.target AS node, n.trunk,n.version,
         {DATE} AS stamp, f.code, f.name, v.code AS rev,r.feature_test_plan,t.number,t.source""" + JOIN +
         """ LEFT JOIN rel_link l ON l.org=r.org AND l.route=r.id
         LEFT JOIN rel_ticket t ON t.id=l.ticket AND instr(lower(t.number),lower(?))
-        WHERE r.org=? AND (t.id IS NOT NULL OR instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code),lower(?)))
+        WHERE r.org=? AND (t.id IS NOT NULL OR instr(lower(f.code||' '||f.name||' '||f.branch||' '||v.code||' '||coalesce(v.sfds_no,'')),lower(?)))
         GROUP BY r.id,t.id ORDER BY t.number=? DESC,f.code=? DESC,stamp DESC LIMIT 24""",
         (term, org, term, term, term))))
     return {"matches": result}

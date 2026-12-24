@@ -67,7 +67,9 @@ def update_ticket(db, org, body):
     if db.execute("""SELECT 1 FROM rel_ticket WHERE org=? AND kind=? AND source=?
             AND number=? AND id<>?""", (org, row["kind"], row["source"], number, row["id"])).fetchone():
         raise AppError(409, "同一来源已有此编号，请核对工单，不能覆盖其他记录")
-    db.execute("UPDATE rel_ticket SET number=?,title=?,progress=? WHERE org=? AND id=?",
+    if row["number"] != number:
+        db.execute("UPDATE rel_link SET sfds_auto=0 WHERE org=? AND ticket=?", (org, row["id"]))
+    db.execute("UPDATE rel_ticket SET sfds_auto=0,number=?,title=?,progress=? WHERE org=? AND id=?",
                (number, title, progress or None, org, row["id"]))
     return dict(ticket=row["id"])
 

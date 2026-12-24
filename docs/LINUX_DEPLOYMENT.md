@@ -90,6 +90,10 @@ node scripts/meeting_participants_test.mjs
 
 Linux 服务测试只使用临时目录、随机端口及测试账号，覆盖后台启动、重复启动、重启、灰度隔离、提升、回滚和开发服务停止。测试不会操作真实部署数据库。
 
+## SFDS 需求同步
+
+按 [SFDS 服务配置](SFDS.md#服务配置) 设置 `TEAM_LOOP_SFDS_CONFIG` 并重启。任务在服务进程中运行，无需额外安装定时器。灰度与生产共用环境时请分别确认授权和团队配置。
+
 ## Thank You 每周内容分析任务
 
 默认每周一北京时间 09:00 更新 TOP3 关键词文字墙。先将 `config/systemd/team-loop-thanks-analysis.service` 和 `team-loop-thanks-analysis.timer` 放入 `/etc/systemd/system/`，按实际项目路径及运行账号调整。任务和 Web 服务必须使用同一个数据目录/数据库，在 `/etc/teamloop.env` 中配置一致的 `TEAM_LOOP_DATA_DIR` / `TEAM_LOOP_DB_PATH`。
