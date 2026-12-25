@@ -89,6 +89,9 @@ fn before_upgrade(cfg: &Config, db: &Connection) -> Result<()> {
 
 pub fn upgrade(cfg: &Config) -> Result<()> {
     if !cfg.database.try_exists()? {
+        if cfg.ha.is_some() {
+            return err(503, "主备模式下禁止初始化丢失的数据库");
+        }
         initialize(&cfg.database)?;
     }
     let db = open(&cfg.database, false)?;

@@ -65,6 +65,13 @@ class DomainRequest(Handler):
 
 
 def serve():
+    from .ha_guard import write_access
+    from .config import DB_PATH
+    with write_access(DB_PATH):
+        _serve()
+
+
+def _serve():
     source, sink = sys.stdin.buffer, sys.stdout.buffer
     sys.stdout = sys.stderr
     from . import sfds_worker

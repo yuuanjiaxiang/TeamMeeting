@@ -1,4 +1,5 @@
 from .config import *
+from .ha_guard import write_access as _write_access
 
 def now_iso():
     return dt.datetime.now().replace(microsecond=0).isoformat()
@@ -112,19 +113,21 @@ def link_meeting_topic(conn, meeting_id, type_id, created_by=None):
 
 @contextmanager
 def connect():
-    conn = sqlite3.connect(DB_PATH, timeout=SQLITE_BUSY_TIMEOUT_MS / 1000)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
-    conn.execute("PRAGMA synchronous = NORMAL")
-    try:
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
+    with _write_access(DB_PATH) as protected:
+        path = DB_PATH.as_uri() + "?mode=rw" if protected else DB_PATH
+        conn = sqlite3.connect(path, uri=protected, timeout=SQLITE_BUSY_TIMEOUT_MS / 1000)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute(f"PRAGMA busy_timeout = {SQLITE_BUSY_TIMEOUT_MS}")
+        conn.execute("PRAGMA synchronous = FULL" if protected else "PRAGMA synchronous = NORMAL")
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def make_hash(password, salt=None):

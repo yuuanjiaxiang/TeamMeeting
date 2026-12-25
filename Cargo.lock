@@ -766,6 +766,7 @@ dependencies = [
  "regex",
  "ring",
  "rusqlite",
+ "rustix",
  "serde_json",
  "tempfile",
  "tokio",

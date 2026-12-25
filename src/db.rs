@@ -40,6 +40,7 @@ fn path(key: &str, default: PathBuf) -> PathBuf {
 }
 
 pub struct Config {
+    pub ha: crate::ha::Guards,
     pub root: PathBuf,
     pub database: PathBuf,
     pub backups: PathBuf,
@@ -53,6 +54,7 @@ impl Config {
     pub fn new(root: PathBuf) -> Self {
         let data = path("TEAM_LOOP_DATA_DIR", root.join("data"));
         Self {
+            ha: None,
             database: path("TEAM_LOOP_DB_PATH", data.join("weekly_team.db")),
             backups: path("TEAM_LOOP_BACKUP_DIR", data.join("backups")),
             root,
@@ -72,8 +74,11 @@ impl Config {
         // Never silently recreate a missing live database during a request.
         let db = open(&self.database, false)?;
         db.busy_timeout(self.busy)?;
-        db.execute_batch(
-            "PRAGMA foreign_keys=ON; PRAGMA synchronous=NORMAL; PRAGMA mmap_size=67108864;",
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA mmap_size=67108864;")?;
+        db.pragma_update(
+            None,
+            "synchronous",
+            if self.ha.is_some() { "FULL" } else { "NORMAL" },
         )?;
         Ok(db)
     }

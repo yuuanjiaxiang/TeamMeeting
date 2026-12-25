@@ -193,6 +193,10 @@ def main():
     args = parser.parse_args()
     if sys.platform != 'linux':
         parser.error('该后台管理脚本适用于 Linux')
+    if args.action not in ('stop', 'status') and (
+        os.getenv('TEAM_LOOP_HA', '0') != '0' or os.path.lexists(str(PRODUCTION_DB) + '.ha')
+    ):
+        parser.error('双机模式请用 systemd 管理，禁止单机发布、回滚覆盖主备数据库')
     if DATA == ROOT or DATA in ROOT.parents:
         parser.error('数据目录必须与项目源码目录分离')
     os.umask(0o077)

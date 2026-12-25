@@ -4,6 +4,8 @@ Team Loop 是面向技术项目团队的轻量协作与周例会系统。Linux �
 
 ## 分支选择
 
+本分支 `codex/rust-star-guest` 包含 [STAR 特性库](docs/SFDS.md)和可选的 [Linux 双机主备与恢复](docs/HA.md)。单机默认设置保持不变。双机部署使用本地 SQLite、受限 SSH 快照和 systemd，接管前须隔离原主机。
+
 `main` 包含白板协作桌面界面、[四张地图](docs/TEAM_MAPS.md)及[版本管理](docs/RELEASES.md)。运行 `python scripts/releases_demo.py --showcase --port 8028` 可在[独立临时库](http://localhost:8028/org/ess?view=releases)体验五条并行主干、跨主干合入、工单追溯与纠错。不加 `--showcase` 则加载四条整机主干、48 个版本节点和 2,539 条交付记录。演示库不与正式服务共用。
 
 AI 工程看板、DSH 采集插件、出口趋势和 A/B 对照独立维护在 `codex/ai-audit-dashboard`。部署前先确认分支，详见 [分支与部署边界](docs/BRANCHES.md)。

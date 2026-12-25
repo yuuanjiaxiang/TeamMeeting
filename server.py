@@ -6,6 +6,7 @@ deployment commands and ``import server`` integrations keep working.
 
 from team_loop import *
 from team_loop import sfds_worker
+from team_loop.ha_guard import write_access
 
 
 def main():
@@ -14,7 +15,10 @@ def main():
     parser.add_argument("--port", default=8000, type=int, help="监听端口")
     parser.add_argument("--migrate-only", action="store_true", help="Only initialize and migrate the database")
     args = parser.parse_args()
-    init_db()
+    with write_access(DB_PATH) as protected:
+        if protected and not args.migrate_only:
+            parser.error("双机模式请使用 Rust 服务启动")
+        init_db()
     if args.migrate_only:
         print(f"Database migration completed: {DB_PATH}")
         return

@@ -10,6 +10,7 @@ mod bootstrap;
 mod compat;
 mod db;
 mod forum;
+mod ha;
 mod links;
 mod meetings;
 mod members;
@@ -291,7 +292,11 @@ async fn run() -> Result<()> {
     if !root.join("static/index.html").is_file() || !root.join("team_loop/compat.py").is_file() {
         return err(500, "请在 TeamMeeting 项目根目录运行");
     }
-    let config = Config::new(root);
+    let mut config = Config::new(root);
+    config.ha = ha::acquire(&config, !analyze && !migrate)?;
+    if config.ha.is_some() && host != "127.0.0.1" && host != "::1" {
+        return err(400, "双机部署只允许本机反向代理访问");
+    }
     if analyze {
         if migrate {
             return err(400, "定时分析不能同时执行迁移");

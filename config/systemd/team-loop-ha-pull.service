@@ -1,0 +1,21 @@
+[Unit]
+Description=Pull and verify a Team Loop SQLite snapshot on the standby
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=teamloop
+Group=teamloop
+WorkingDirectory=/opt/teamloop
+EnvironmentFile=/etc/teamloop.env
+Environment=TEAM_LOOP_HA=1
+ExecCondition=/usr/bin/python3 /opt/teamloop/scripts/ha.py is-standby
+ExecStart=/usr/bin/python3 /opt/teamloop/scripts/ha.py pull
+TimeoutStartSec=270
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/teamloop
+UMask=0077

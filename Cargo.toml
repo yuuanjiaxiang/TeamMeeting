@@ -22,3 +22,6 @@ hex = "0.4"
 
 regex = "1"
 html-escape = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
