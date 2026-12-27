@@ -62,6 +62,7 @@ def permissions_for(user):
     return {
         "isAdmin": is_admin,
         "canGrantTeamMaps": root,
+        "canGrantModules": root,
         "userType": user.get("user_type") if user else GUEST_USER_TYPE_KEY,
         "modules": modules,
         "operations": operations,

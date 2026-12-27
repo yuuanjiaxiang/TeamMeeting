@@ -594,6 +594,37 @@ def exercise(base, app):
     assert scheduled()["V4"]["test_plan"] == "2044-05-03 00:00"
     with app.connect() as db:
         assert not db.execute("PRAGMA foreign_key_check").fetchall()
+    # A return can precede assignment to a concrete package or test date.
+    source = scheduled()["V1"]
+    target = scheduled()["V4"]
+    code = "RS-test-branch"
+    ids = dict(origin=source["id"], version=code, forked_at="2044-04-16 12:00",
+               trunk="W", plan="2044-05-02 10:00")
+    call("fork", dict(ids, serial=call("trunks")["serial"], trunk="unknown"), 400)
+    created = configure("fork", **ids)
+    assert created["intent"] and not created.get("target")
+    def flows():
+        return [f for f in call("calendar?from=2044-04-18&to=2044-04-21&flow=1")["flows"]
+                if f["feature"] == created["feature"]]
+    a, = flows()
+    assert a["trunk"] == "W" and not a["feature_test_plan"] and not a["route"] and not a["merged"]
+    patch = dict(id=a["intent"], serial=created["serial"])
+    call("intent",dict(patch,merged="2044-04-10"),400)
+    manual = call("intent",dict(patch,merged="2044-04-30 08:00"))
+    call("intent",dict(patch,merged="2044-05-02"),409)
+    a, = flows()
+    assert a["merged"] == "2044-04-30 08:00" and a["plan"] == ids["plan"]
+    report = dict(feature=code,revision=code,trunk="W",node=target["code"],merged="2044-05-01 09:30")
+    for _ in range(2):
+        apply(dict(feed=dict(merges=[report])))
+        a, = flows()
+        assert a["route"] and not a["intent"] and a["merged"] == report["merged"] and a["plan"] == ids["plan"]
+        assert a["target"] == target["id"] and not a["confirmed"]
+    assert call(f"trace?id={a['route']}")["intents"] == []
+    second = configure("fork", **dict(ids, version=code+"2"))
+    bound = call("intent", dict(id=second["intent"], serial=second["serial"], target=target["id"]))
+    assert bound["route"] and bound["target"] == target["id"]
+    assert call(f"trace?id={bound['route']}")["targets"][0]["plan"] == ids["plan"]
     print("release smoke: PASS")
 
 

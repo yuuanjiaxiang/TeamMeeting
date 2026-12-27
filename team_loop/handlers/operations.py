@@ -281,6 +281,7 @@ class OperationsHandlerMixin:
         where, params = date_filter(query, "m.meeting_date")
         with connect() as conn:
             context = self.organization_context(conn)
+            delegated = self.manages_module("meetings", getattr(self, "api_user", None), conn)
             org_where, org_params = self.organization_entity_filter(conn, "m.org_unit_id", inherit_ancestors=True)
             attendance_where, attendance_params = self.organization_current_user_filter(conn, "u")
             meetings = rows_to_list(
@@ -359,7 +360,8 @@ class OperationsHandlerMixin:
                 "sort_order": topic["sort_order"],
             })
         for meeting in meetings:
-            meeting["inherited"] = meeting["org_unit_id"] not in context["visible_ids"]
+            meeting["inherited"] = (meeting["org_unit_id"] not in context["visible_ids"]
+                                    or delegated and meeting["org_unit_id"] != context["selected"]["id"])
             meeting_items = item_map.get(meeting["id"], [])
             meeting_topics = topic_map.get(meeting["id"], [])
             seen_topics = {topic["id"] for topic in meeting_topics}
@@ -410,7 +412,7 @@ class OperationsHandlerMixin:
         return {"message": "会议已创建", "meeting_id": meeting_id, "meetings": self.list_meetings({})}
 
     def update_meeting(self, meeting_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         allowed_statuses = {"draft", "scheduled", "in_progress", "completed", "archived"}
         fields = []
@@ -456,7 +458,7 @@ class OperationsHandlerMixin:
         return {"message": "会议已更新", "meetings": self.list_meetings({})}
 
     def copy_previous_meeting_agenda(self, meeting_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         with connect() as conn:
             self.require_meeting_access(conn, meeting_id, admin)
             meeting = conn.execute("SELECT * FROM meetings WHERE id=?", (meeting_id,)).fetchone()
@@ -509,7 +511,7 @@ class OperationsHandlerMixin:
         return {"message": f"已沿用 {copied} 个议题", "meetings": self.list_meetings({})}
 
     def update_meeting_topics(self, meeting_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         topic_ids = data.get("topic_type_ids") or []
         if isinstance(topic_ids, str):
@@ -555,7 +557,7 @@ class OperationsHandlerMixin:
         return {"message": "会议主题已更新", "meetings": self.list_meetings({})}
 
     def bulk_generate_meetings(self):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         start = week_start(data.get("start_date") or today_iso())
         summary = (data.get("summary") or "按预设议题自动生成").strip()
@@ -674,7 +676,7 @@ class OperationsHandlerMixin:
         return {"types": types}
 
     def create_meeting_topic_type(self):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         name = str(data.get("name") or "").strip()
         if not name:
@@ -693,7 +695,7 @@ class OperationsHandlerMixin:
         return {"message": "议题类型已创建", **self.list_meeting_topics()}
 
     def delete_meeting_topic_type(self, type_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         with connect() as conn:
             org_where, org_params = self.organization_current_entity_filter(conn, "org_unit_id", admin)
             topic_type = conn.execute(
@@ -728,7 +730,7 @@ class OperationsHandlerMixin:
         return None
 
     def create_meeting_topic_option(self):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         recurrence_type, recurrence_value, recurrence_weeks = normalize_recurrence(data)
         with connect() as conn:
@@ -748,7 +750,7 @@ class OperationsHandlerMixin:
         return {"message": "议题选项已创建", **self.list_meeting_topics()}
 
     def update_meeting_topic_option(self, option_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         data = read_json(self)
         fields = []
         values = []
@@ -793,7 +795,7 @@ class OperationsHandlerMixin:
         return {"message": "预设议题已更新", **self.list_meeting_topics()}
 
     def delete_meeting_topic_option(self, option_id):
-        admin = self.require_admin()
+        admin = self.require_meeting_admin()
         with connect() as conn:
             org_where, org_params = self.organization_current_entity_filter(conn, "t.org_unit_id", admin)
             option = conn.execute(
@@ -818,7 +820,7 @@ class OperationsHandlerMixin:
         section = data.get("section") or "议题"
         title = data.get("title")
         detail = data.get("detail") or ""
-        if option_id and user["role"] != "admin":
+        if option_id and user["role"] != "admin" and not self.manages_module("meetings", user):
             raise AppError(403, "普通成员只能添加自定义议题")
         with connect() as conn:
             self.require_meeting_access(conn, meeting_id, user)

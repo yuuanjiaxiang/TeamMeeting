@@ -46,20 +46,59 @@ export function nodeForm(e, node) {
       <button type="submit" class="rl-primary">保存版本</button></footer></form>`;
 }
 
-export function forkForm(e, current, versions, convert, detail=null, action="fork") {
+function localMinute() {
+  const now=new Date();
+  return new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+
+function targetFields(e, trunks, versions, required, concrete, current={}) {
+  const codes = new Map(trunks.map(t=>[t.code,branchLabel(t)]));
+  for (const v of versions) if (!codes.has(v.trunk)) codes.set(v.trunk,v.trunk);
+  return `<div class="rl-wrap"><label>预计合入分支<select name="trunk" data-destination ${required?"required":""}>
+      ${current.merged?"":`<option value="">${required?"请选择目标分支":"暂不安排"}</option>`}
+      ${[...codes].filter(([c])=>!current.merged || c===current.trunk).map(([c,label])=>
+        `<option value="${e(c)}" ${c===current.trunk?"selected":""}>${e(label)}</option>`).join("")}</select></label>
+    <label>目标版本${concrete?"":"（可后补）"}<select name="target" ${concrete?"required":""}>
+      <option value="">${concrete?"请选择版本":"版本待定"}</option>
+      ${versions.map(v=>`<option value="${v.id}" data-trunk-code="${e(v.trunk)}" ${current.trunk===v.trunk?"":"hidden disabled"}>
+        ${e(v.version)}${v.code!==v.version?" · "+e(v.code):""}${v.test_plan?"　"+e(v.test_plan.slice(0,10)):""}</option>`).join("")}
+    </select></label></div>`;
+}
+
+export function changeDestination(input) {
+  const target=input.form.elements.target;
+  target.value="";
+  for (const opt of target.querySelectorAll("[data-trunk-code]")) {
+    opt.hidden=opt.disabled=opt.dataset.trunkCode!==input.value;
+  }
+}
+
+export function mergeForm(e, n, trunks, versions, actual) {
+  const field=(key,label,value,required=false)=>`<label>${label}<input type="datetime-local" name="${key}"
+    value="${e(value?.replace(" ","T") || "")}" ${required?"required":""}></label>`;
+  const hidden=key=>n[key]?`<input type="hidden" name="${key}" value="1">`:"";
+  return `<form class="rl-fork" data-op="${n.intent?"intent":"route"}" data-id="${n.intent || n.route}">
+    ${n.intent?targetFields(e,trunks,versions,true,false,n):
+      `<b>目标　${e(n.trunk)} · ${e(n.main_version)}</b>${hidden("planned")}${hidden("confirmed")}`}
+    <div class="rl-wrap">${field("plan","预计合入时间",n.plan)}
+    ${field("merged","实际合入时间",n.merged || (actual?localMinute():""),actual || n.confirmed)}</div>
+    ${field("feature_test_plan","特性预计转测时间",n.feature_test_plan)}
+    <small>填入实际合入时间后，橙色虚线会变为绿色实线。原计划保留，随包状态单独确认。</small>
+    <footer class="rl-row"><button type="button" data-close>取消</button>
+      <button type="submit" class="rl-primary">${actual?"确认实际合入":"保存合入记录"}</button></footer></form>`;
+}
+
+export function forkForm(e, current, versions, convert, detail=null, action="fork", trunks=[]) {
   const choices = versions.filter(n=>!convert || n.id!==current.id);
   const same = choices.filter(n=>n.trunk===current?.trunk);
   const option = n => `<option value="${n.id}"${detail?.feature.origin===n.id && action==="origin"?" selected":""}>${e(n.trunk)} · ${e(n.version)}${n.code!==n.version ? " ("+e(n.code)+")" : ""}${n.test_plan ? "　"+e(n.test_plan.slice(0,10)) : ""}</option>`;
-  const targets = [...same,...choices.filter(n=>n.trunk!==current?.trunk)];
   const source = `<div class="rl-wrap"><label>拉出节点<select name="origin" required>
     ${current && !convert ? option(current) : '<option value="">选择来源版本</option>'+(convert?same:choices).map(option).join("")}
     </select></label><label>实际拉出时间<input name="forked_at" type="datetime-local" ${action==="origin"?"":"required"}
-      value="${e(detail?.feature.forked_at?.replace(" ","T") || "")}"></label></div>`;
-  const returns = `<label>合入目标<select name="target" ${convert || action==="target"?"required":""}>
-      <option value="">${convert || action==="target"?"选择目标主干与版本":"暂不安排"}</option>
-      ${targets.map(option).join("")}</select></label>
-    <div class="rl-wrap"><label>计划合入时间<input name="plan" type="datetime-local"></label>
-      <label>实际合入时间<input name="merged" type="datetime-local"></label></div>`;
+      value="${e(detail?.feature.forked_at?.replace(" ","T") || (action==="fork"?localMinute():""))}"></label></div>`;
+  const returns = targetFields(e,trunks,choices,convert || action==="target",convert)+`
+    <div class="rl-wrap"><label>预计合入时间<input name="plan" type="datetime-local"></label>
+      <label>实际合入时间（已合入时填）<input name="merged" type="datetime-local"></label></div>`;
   const footer = title=>`<footer class="rl-row"><button type="button" data-close>取消</button>
     <button type="submit" class="rl-primary">${title}</button></footer>`;
   if (action==="origin") return `<form class="rl-fork" data-op="origin" data-id="${detail.feature.id}">
@@ -70,7 +109,7 @@ export function forkForm(e, current, versions, convert, detail=null, action="for
     </div>
     ${source}${footer("保存特性")}</form>`;
   if (action==="target") return `<form class="rl-fork" data-op="target" data-id="${detail.feature.id}">
-    <div class="rl-wrap"><label>子系统节点<select name="revision">${detail.revisions.map(r=>`<option>${e(r)}</option>`).join("")}</select></label>
+    <div class="rl-wrap"><label>子系统节点<select name="revision">${detail.revisions.map(r=>`<option ${r===detail.pending?"selected":""}>${e(r)}</option>`).join("")}</select></label>
       <label>特性预计转测时间<input name="time" type="datetime-local"></label></div>
     ${returns}${footer("添加合入目标")}</form>`;
   return `<form class="rl-fork" data-op="fork"${convert ? ` data-convert="${current.id}"` : ""}>
@@ -267,6 +306,7 @@ export function importPanel(kind) {
     </table></div>
     <small>每个特性归到上方最近的主干。旧版三列、四列和六表明细仍可导入。</small>`;
   return `${help}
+    ${tickets?"":"<p>回填实际合入可用「版本明细模板」的「合入与随包关系」表，填写原特性编号、子系统节点、目标主干、目标节点和实际合入时间。</p>"}
     <footer class="rl-row"><div class="rl-wrap"><button data-kind="${kind}" data-download="0">下载模板</button>
       <button data-kind="${kind}" data-download="1">下载示例</button>
       ${tickets?"":'<button data-kind="details" data-download="0">版本明细模板</button>'}</div>

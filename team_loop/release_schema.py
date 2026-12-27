@@ -20,6 +20,11 @@ TABLES = {
         branch TEXT NOT NULL, origin INTEGER NOT NULL REFERENCES rel_node(id), forked_at TEXT, UNIQUE(org,code)""",
     "revision": """feature INTEGER NOT NULL REFERENCES rel_feature(id), code TEXT NOT NULL,
         UNIQUE(org,feature,code)""",
+    # Before a package exists the merge belongs to a branch only. Never create
+    # a dummy release or include it in package counts.
+    "intent": """revision INTEGER NOT NULL REFERENCES rel_revision(id),
+        trunk TEXT NOT NULL, plan TEXT, merged TEXT, feature_test_plan TEXT,
+        UNIQUE(org,revision,trunk), FOREIGN KEY(org,trunk) REFERENCES rel_trunk(org,code)""",
     "route": """revision INTEGER NOT NULL REFERENCES rel_revision(id),
         target INTEGER NOT NULL REFERENCES rel_node(id), plan TEXT, merged TEXT,
         planned INTEGER NOT NULL DEFAULT 1, confirmed INTEGER NOT NULL DEFAULT 0,

@@ -19,8 +19,20 @@ FEED_FIELDS = {
 
 def feed_rows(data):
     result = {SRS: [], ISSUES: []}
-    if not isinstance(data, dict) or not data or set(data) - {"sr", "issues"}:
-        raise AppError(400, "请提供 sr 或 issues 数组")
+    if not isinstance(data, dict) or not data or set(data) - {"sr", "issues", "merges"}:
+        raise AppError(400, "请提供 sr、issues 或 merges 数组")
+    if "merges" in data:
+        merges = data["merges"]
+        if not isinstance(merges, list) or len(merges) > MAX_ROWS:
+            raise AppError(400, "merges 需要分批提交数组")
+        result[ROUTES] = []
+        fields = {"feature": "特性编号", "revision": "子系统节点", "trunk": "目标主干",
+                  "node": "目标节点", "merged": "实际合入"}
+        for line, item in enumerate(merges, 1):
+            if (not isinstance(item, dict) or item.keys() != fields.keys()
+                    or any(not isinstance(v, str) or not v.strip() for v in item.values())):
+                raise AppError(400, f"merges 第 {line} 行需指定特性、子系统节点、主干、目标节点和实际合入时间")
+            result[ROUTES].append((line, {fields[k]: v.strip() for k, v in item.items()}))
     for kind, sheet in (("sr", SRS), ("issues", ISSUES)):
         records = data.get(kind, [])
         if not isinstance(records, list) or len(records) > MAX_ROWS // 2:
@@ -32,6 +44,8 @@ def feed_rows(data):
                                                 or not isinstance(v, (str, int, type(None))) for k, v in row.items()):
                 raise AppError(400, f"{sheet} 第 {n} 行：字段不匹配")
             result[sheet].append((n, {mapping[k]: str(v).strip() for k, v in row.items() if v is not None}))
+    if sum(map(len, result.values())) > MAX_ROWS:
+        raise AppError(400, "数据量过大，请分批导入")
     return result
 
 
@@ -117,6 +131,7 @@ class Importer:
         self.plan_nodes = defaultdict(set)
         self.plan_features = defaultdict(set)
         self.plan_links = defaultdict(set)
+        self.bound_intents = {}
         self.ticket_sources = defaultdict(set)
         self.parent = None
         self.first_target = None
@@ -244,6 +259,23 @@ class Importer:
         self.plan_nodes[version].add((trunk, node_code))
         return self.put("node", key, version=version, test_plan=stamp)
 
+    def save_route(self, revision, target, **patch):
+        """Bind a branch-only plan once, on the first unambiguous package association."""
+        key = dict(revision=revision, target=target["id"])
+        if not self.get("route", key):
+            branch = dict(revision=revision, trunk=target["trunk"])
+            intent = self.get("intent", branch)
+            if intent:
+                if intent["id"] in self.bound_intents:
+                    raise InvalidRow("目标节点", "同一分支有多个目标包，请先为分支计划指定版本")
+                self.bound_intents[intent["id"]] = target["id"]
+                for field in ("feature_test_plan", "plan", "merged"):
+                    if not patch.get(field):
+                        patch[field] = intent.get(field)
+                if self.apply:
+                    self.conn.execute("DELETE FROM rel_intent WHERE org=? AND id=?", (self.org, intent["id"]))
+        return self.put("route", key, **patch)
+
     def plan_feature(self, target, code, version, stamp):
         """Use an existing delivery when possible, without changing its origin or actuals."""
         field = "特性分支版本号"
@@ -273,7 +305,7 @@ class Importer:
                                subsystem="特性分支", origin=target["id"])
         rev = self.put("revision", dict(feature=feature["id"], code=version))
         self.unique(field, target["id"], rev["id"])
-        self.put("route", dict(revision=rev["id"], target=target["id"]), feature_test_plan=stamp)
+        self.save_route(rev["id"], target, feature_test_plan=stamp)
         self.plan_features[version].add(feature["code"])
         links.add((target["trunk"], target["code"], feature["code"]))
 
@@ -433,7 +465,9 @@ class Importer:
             origin = node("来源主干", "来源节点")["id"] if new or row.get("来源主干") or row.get("来源节点") else None
             forked = date("实际拉出")
             if forked and not new and self.conn.execute("""SELECT 1 FROM rel_revision v JOIN rel_route r
-                    ON r.revision=v.id AND r.org=v.org WHERE v.org=? AND v.feature=? AND r.merged<? LIMIT 1""",
+                    ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<?3
+                    UNION ALL SELECT 1 FROM rel_revision v JOIN rel_intent i ON i.revision=v.id AND i.org=v.org
+                    WHERE v.org=?1 AND v.feature=?2 AND i.merged<?3 LIMIT 1""",
                     (self.org, self.get("feature", dict(code=code))["id"], forked)).fetchone():
                 raise InvalidRow("实际拉出", "不能晚于已有的实际合入时间")
             f = self.put("feature", dict(code=code), name=val("特性名称", new), subsystem=val("子系统", new),
@@ -479,8 +513,8 @@ class Importer:
                     "SELECT 1 FROM rel_link WHERE route=? AND delivery='已交付'", (old["id"],)
                 ).fetchone():
                     raise InvalidRow("确认随包", "请先核对并撤回已交付记录")
-                self.put("route", key, plan=date("计划合入"), merged=merged, confirmed=confirmed,
-                         planned=flag("计划带入", old.get("planned", 1)))
+                self.save_route(rev["id"], target, plan=date("计划合入"), merged=merged, confirmed=confirmed,
+                                planned=flag("计划带入", old.get("planned", 1)))
                 return f"{code} / {rev['code']} → {trunk} / {target['code']}"
             route = self.lookup("route", "目标节点", **key)
         self.unique("编号", ticket["id"], route["id"])

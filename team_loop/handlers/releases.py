@@ -11,13 +11,13 @@ from ..release_calendar import milestone, year
 from ..release_excel import read_workbook, workbook, ROUTES, TICKETS
 from ..release_example import plan_example, ticket_example
 from ..release_import import Importer, InvalidRow, check_link, feed_rows, methods, preset_rows
-from ..release_flow import add_target, date_value, fork_feature, update_node, update_origin, update_ticket
+from ..release_flow import add_target, date_value, fork_feature, update_intent, update_node, update_origin, update_ticket
 from ..release_schema import ensure_release_schema
 from ..release_trunks import advance, catalog, create_trunk, inherit, propagate
 
 READS = {"sfds": release_sfds.catalog, "calendar": queries.calendar, "year": year, "trunks": catalog, "package": queries.package, "trace": queries.trace,
          "search": queries.search, "branches": queries.branches, "versions": queries.versions}
-CORRECTIONS = {"node": update_node, "ticket": update_ticket, "origin": update_origin}
+CORRECTIONS = {"intent": update_intent, "node": update_node, "ticket": update_ticket, "origin": update_origin}
 
 
 def parse_import(body):
@@ -138,6 +138,8 @@ class ReleaseHandlerMixin:
             body = read_json(self)
             if not isinstance(body, dict):
                 raise AppError(400, "请提交 JSON 对象")
+            if op == "intent" and body.get("target") is not None:
+                self.require_module(user, "releases", "create")
             if forking and "convert" in body:
                 self.require_module(user, "releases", "delete")
             if op == "preset":
@@ -205,7 +207,7 @@ class ReleaseHandlerMixin:
             else:
                 edit(db, org, op, body)
                 report, metadata = {}, {"id": body.get("id")}
-            if op in {"apply", "preset", "fork", "target", "origin"}:
+            if op in {"apply", "preset", "fork", "target", "origin", "intent"}:
                 release_sfds.reconcile(db, org)
             advance(db, org)
             if op in {"inherit", "preset", "apply", "node", "fork"}:

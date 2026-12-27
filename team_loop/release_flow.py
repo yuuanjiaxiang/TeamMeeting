@@ -74,28 +74,73 @@ def update_ticket(db, org, body):
     return dict(ticket=row["id"])
 
 
-def record_return(writer, feature, revision, target, body, stamp):
-    key = dict(revision=revision["id"], target=target["id"])
-    if writer.get("route", key):
-        raise AppError(409, "此特性版本已关联该目标，请在原记录上更新合入时间")
-    plan = date_value(body.get("plan"), "计划合入")
-    merged = date_value(body.get("merged"), "实际合入")
-    if merged and feature.get("forked_at") and merged < feature["forked_at"]:
+def check_times(forked, plan, merged):
+    if forked and merged and merged < forked:
         raise AppError(400, "实际合入不能早于特性拉出时间")
-    return writer.put("route", key, feature_test_plan=stamp, plan=plan, merged=merged)["id"]
+    if forked and plan and not merged and plan < forked:
+        raise AppError(400, "预计合入不能早于特性拉出时间")
+
+
+def target_branch(writer, body, target):
+    trunk = body.get("trunk") or (target["trunk"] if target else "")
+    if not isinstance(trunk, str) or (target and trunk != target["trunk"]):
+        raise AppError(400, "目标版本与所选分支不匹配")
+    if not trunk or not writer.get("trunk", dict(code=trunk)):
+        raise AppError(400, "请选择预计合入分支")
+    return trunk
+
+
+def record_return(writer, feature, revision, target, body, stamp):
+    trunk = target_branch(writer, body, target)
+    plan = date_value(body.get("plan"), "预计合入")
+    merged = date_value(body.get("merged"), "实际合入")
+    check_times(feature.get("forked_at"), plan, merged)
+    key = dict(revision=revision["id"], trunk=trunk)
+    if target:
+        if writer.get("route", dict(revision=revision["id"], target=target["id"])):
+            raise AppError(409, "此特性版本已关联该目标，请在原记录上更新合入时间")
+        row = writer.save_route(revision["id"], target, feature_test_plan=stamp, plan=plan, merged=merged)
+        return dict(route=row["id"], target=target["id"], stamp=row.get("merged") or row.get("plan") or stamp)
+    if writer.get("intent", key):
+        raise AppError(409, "已有该分支的待定版本，请在原计划上补充版本或合入时间")
+    row = writer.put("intent", key, feature_test_plan=stamp, plan=plan, merged=merged)
+    return dict(route=None, intent=row["id"], target=None, stamp=merged or plan or stamp or feature.get("forked_at"))
 
 
 def add_target(db, org, body):
     feature = dict(selected(db, org, "feature", body.get("id")))
-    target = selected(db, org, "node", body.get("target"))
+    target = selected(db, org, "node", body["target"]) if body.get("target") is not None else None
     writer = Importer(db, org, True)
     code = body.get("revision")
     revision = isinstance(code, str) and writer.get("revision", dict(feature=feature["id"], code=code))
     if not revision:
         raise AppError(400, "请选择此特性的子系统节点")
     stamp = date_value(body.get("time"), "特性转测时间")
-    route = record_return(writer, feature, revision, target, body, stamp)
-    return dict(feature=feature["id"], route=route, target=target["id"])
+    return dict(feature=feature["id"], **record_return(writer, feature, revision, target, body, stamp))
+
+
+def update_intent(db, org, body):
+    row = selected(db, org, "intent", body.get("id"))
+    revision = selected(db, org, "revision", row["revision"])
+    feature = dict(selected(db, org, "feature", revision["feature"]))
+    target = selected(db, org, "node", body["target"]) if body.get("target") is not None else None
+    writer = Importer(db, org, True)
+    trunk = target_branch(writer, dict(body, trunk=body.get("trunk", row["trunk"])), target)
+    if row["merged"] and trunk != row["trunk"]:
+        raise AppError(400, "已登记实际合入，不能更换分支")
+    times = {k: date_value(body.get(k, row[k]), label) for k, label in
+             (("plan", "预计合入"), ("merged", "实际合入"), ("feature_test_plan", "特性转测"))}
+    check_times(feature.get("forked_at"), times["plan"], times["merged"])
+    if db.execute("SELECT 1 FROM rel_intent WHERE org=? AND revision=? AND trunk=? AND id<>?",
+                  (org, row["revision"], trunk, row["id"])).fetchone():
+        raise AppError(409, "该分支已有计划")
+    db.execute("""UPDATE rel_intent SET trunk=:trunk,plan=:plan,merged=:merged,feature_test_plan=:feature_test_plan
+                  WHERE org=:org AND id=:id""", dict(times, org=org, id=row["id"], trunk=trunk))
+    if target:
+        result = record_return(writer, feature, revision, target, dict(times, trunk=trunk), times["feature_test_plan"])
+        return dict(feature=feature["id"], **result)
+    return dict(feature=feature["id"], intent=row["id"], stamp=times["merged"] or times["plan"] or
+                times["feature_test_plan"] or feature["forked_at"])
 
 
 def update_origin(db, org, body):
@@ -103,7 +148,9 @@ def update_origin(db, org, body):
     node = selected(db, org, "node", body.get("origin", feature["origin"]))
     forked = date_value(body.get("forked_at", feature["forked_at"]), "实际拉出")
     if forked and db.execute("""SELECT 1 FROM rel_revision v JOIN rel_route r
-            ON r.revision=v.id AND r.org=v.org WHERE v.org=? AND v.feature=? AND r.merged<? LIMIT 1""",
+            ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<?3
+            UNION ALL SELECT 1 FROM rel_revision v JOIN rel_intent i ON i.revision=v.id AND i.org=v.org
+            WHERE v.org=?1 AND v.feature=?2 AND i.merged<?3 LIMIT 1""",
             (org, feature["id"], forked)).fetchone():
         raise AppError(400, "实际拉出不能晚于已有的实际合入时间")
     labels = [text_value(body, k, feature, label) for k, label in (
@@ -140,8 +187,8 @@ def fork_feature(db, org, body):
         raise AppError(400, "请填写独立的特性版本号，最多 160 字，不能含「 / 」分隔符")
     version = version.strip()
     stamp = date_value(stamp, "特性转测时间")
-    if not target and (stamp or body.get("plan") or body.get("merged")):
-        raise AppError(400, "请为转测或合入排期选择对应的目标版本")
+    if not target and not body.get("trunk") and (stamp or body.get("plan") or body.get("merged")):
+        raise AppError(400, "请为转测或合入排期选择目标分支")
     forked = date_value(body.get("forked_at"), "实际拉出")
     labels = {}
     for k, default in (("name", version), ("branch", version), ("subsystem", "特性分支")):
@@ -155,8 +202,8 @@ def fork_feature(db, org, body):
         raise AppError(409, "该特性编号或版本号已存在，请换一个名称，或在预设版本中关联已有特性")
     feature = writer.put("feature", dict(code=version), **labels, origin=origin["id"], forked_at=forked)
     revision = writer.put("revision", dict(feature=feature["id"], code=version))
-    route = record_return(writer, feature, revision, target, body, stamp) if target else None
+    result = (record_return(writer, feature, revision, target, body, stamp) if target or body.get("trunk")
+              else dict(route=None, target=None, stamp=forked, pending=revision["id"]))
     if "convert" in body:
         db.execute("DELETE FROM rel_node WHERE org=? AND id=?", (org, draft["id"]))
-    return dict(feature=feature["id"], route=route, origin=origin["id"],
-                target=body.get("target"), stamp=stamp, version=version)
+    return dict(feature=feature["id"], origin=origin["id"], version=version, **result)

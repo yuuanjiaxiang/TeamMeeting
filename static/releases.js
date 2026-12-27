@@ -1,5 +1,5 @@
-import { today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261217-edit";
-import { bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261220-calendar";
+import { flowId, destination, today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261227-flow";
+import { mergeForm, changeDestination, bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261227-flow";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261220-calendar";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
 import { filterSfds, sfdsDetails, sfdsPanel } from "./release-sfds.js?v=20261224";
@@ -25,7 +25,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   const featureLabel = f => f.code===f.name ? e(f.code) : `${e(f.code)} · ${e(f.name)}`;
   const badge = r => r.confirmed ? '<span class="rl-tag done">已随包</span>'
     : r.merged ? '<span class="rl-tag wait">已合入 · 未随包</span>' : '<span class="rl-tag">待合入</span>';
-  const defaultDays = 84;
+  const defaultDays = 60;
   let center, unbindTimeline, days = defaultDays;
   let year = null;
   let team, calendar, node, trunk = "", scope, sub, page, traceId, traceDetail, preview, timer;
@@ -33,6 +33,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   const alive = id => generation === id && team && team === context();
 
   function leave() {
+    root.classList.remove("rl-full");
     generation++;
     unbindTimeline?.();
     unbindTimeline = null;
@@ -82,9 +83,11 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <strong class="rl-range" aria-live="polite"></strong>
         <button data-step="1" aria-label="下一时段" title="下一时段">›</button>
         <button data-today>今天</button>
-        <select data-span aria-label="显示时长">${[28,56,84].map(v=>`<option value="${v}">${v/7} 周</option>`).join("")}</select>
+        <select data-span aria-label="显示时长">${[15,30,45,60,90,120].map(v=>`<option value="${v}">${v} 天</option>`).join("")}</select>
         <button data-sfds hidden>特性需求清单</button>
-        <small class="rl-count"></small><small class="rl-hint">左右拖动查看前后版本</small>
+        <button data-full aria-pressed="false">放大查看</button>
+        <span class="rl-key"><i></i>预计合入<i class="done"></i>已合入<i class="test"></i>转测</span>
+        <small class="rl-count"></small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
       </section><section class="rl-detail"></section><dialog></dialog>`;
@@ -96,6 +99,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
 
   async function loadYear(next, focusDay) {
+    root.classList.remove("rl-full");
     hideSearch();
     close();
     unbindTimeline?.();
@@ -150,7 +154,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     view.innerHTML = trunks.length ? timeline(calendar, selected, range, today(), e, view.clientWidth,canImport())
       : `<div class="rl-empty">本团队暂无转测计划
         ${canImport() ? '<button data-download="1">下载转测示例</button>' : ""}</div>`;
-    const item = view.querySelector('.rl-node[aria-pressed="true"]')?.parentElement;
+    const item = view.querySelector('.rl-node[aria-pressed="true"]');
     if (!item) return;
     const pos = item.getBoundingClientRect(), box = view.getBoundingClientRect();
     if (edge) view.scrollLeft = edge>0 ? view.scrollWidth : 0;
@@ -186,7 +190,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     $("[data-span]").value = String(days);
     let data;
     try {
-      const response = await api(base+"calendar?"+query({...range, trunk}));
+      const response = await api(base+"calendar?"+query({...range, trunk, flow:1}));
       if (!alive(id)) return;
       data = normalizeCalendar(response,range,trunk);
     } catch (err) {
@@ -208,8 +212,9 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       `<option value="${e(t.code)}" ${t.code===trunk?"selected":""}>${e(t.code)}${t.inherit_from?" · 继承":""}</option>`).join("");
     $("[data-sfds]").hidden = !data.sfds;
     $("[data-sfds]").textContent = data.sfds?.error ? "特性需求清单 · 待同步" : "特性需求清单";
-    $(".rl-count").textContent = data.feature_plans.length
-      ? `主干版本 ${data.nodes.length} · 特性版本 ${data.feature_plans.length}`
+    const count = (data.flows ?? data.feature_plans).length;
+    $(".rl-count").textContent = count
+      ? `主干版本 ${data.nodes.length} · 特性排期 ${count}`
       : `${new Set(data.nodes.map(n=>n.trunk)).size} 个分支 · ${data.nodes.length} 个版本`;
     const anchor = Date.parse(center);
     const keep = preferred ?? (target && !edge ? null : node?.id);
@@ -224,6 +229,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     }
     view.removeAttribute("aria-busy");
     draw(selected?.id,edge);
+    if (!keep && !edge) view.scrollTop=0;
     if (!selected) {
       node = null;
       $(".rl-detail").replaceChildren();
@@ -263,17 +269,26 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!retain) { scope = "plan"; sub = ""; page = 1; }
     $('.rl-node[aria-pressed="true"]')?.setAttribute("aria-pressed","false");
     $(`[data-node="${node.id}"]`).setAttribute("aria-pressed","true");
-    if (node.route) {
+    for (const el of root.querySelectorAll("[data-band],[data-line],.rl-caption")) {
+      el.classList.toggle("active",(el.dataset.band || el.dataset.line || el.dataset.selectFlow)===String(node.id));
+    }
+    const line=$(`[data-line="${node.id}"]`);
+    if (line) line.parentNode.append(line);
+    if (node.flow) {
       pageSeq++;
       const targetDate = node.target_stamp || node.main_test_plan;
       const source = node.origin && node.origin_stamp ? `<button data-jump="${node.origin}" data-stamp="${node.origin_stamp.slice(0,10)}">
         拉出自 ${e(node.origin_trunk)} · ${e(node.origin_version)}</button>` : "";
+      const jump=node.route ? `data-trace="${node.route}"` : `data-feature-id="${node.feature}" data-pending="${e(node.version)}"`;
       $(".rl-detail").innerHTML = `<div class="rl-summary">
-        <h2>特性分支 · ${e(node.version)}</h2><div class="rl-date"><span>拉出 ${e(node.forked_at || "待补录")}</span>
-          <span>预计转测 ${e(node.stamp)}</span><strong>${node.merged ? "实际合入 "+e(node.merged) : "计划合入 "+e(node.plan || "待定")}</strong>${badge(node)}</div><div class="rl-wrap">${source}
-        ${targetDate ? `<button data-jump="${node.target}" data-stamp="${targetDate.slice(0,10)}">
-          目标包 ${e(node.trunk)} · ${e(node.main_version)}</button>` : ""}
-        <button class="rl-primary" data-trace="${node.route}">查看关联</button></div></div>`;
+        <h2>${e(node.name || node.version)} <small>${e(node.version)} → ${e(destination(node))}</small></h2>
+        <div class="rl-date"><span>拉出 ${e(node.forked_at || "待补录")}</span>
+          <span>预计合入 ${e(node.plan || "待定")}</span>
+          <strong>实际合入 ${e(node.merged || "未登记")}</strong><span>预计转测 ${e(node.test_plan || "待定")}</span>${badge(node)}</div>
+        <div class="rl-wrap">${source}
+        ${node.target && targetDate ? `<button data-jump="${node.target}" data-stamp="${targetDate.slice(0,10)}">目标包 ${e(destination(node))}</button>` : ""}
+        <button ${jump}>查看关联</button>
+        ${node.trunk ? mergeButtons(node) : canImport() ? '<button data-next-target class="rl-primary">设置预计合入</button>' : ""}</div></div>`;
       return;
     }
     const inherited = (node.follow_version || node.follow_test_plan || node.follow_pack_plan)
@@ -349,6 +364,25 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       </article>`;
   }
 
+  function mergeButtons(n) {
+    if (!editable()) return "";
+    const id=flowId(n);
+    return `<button data-merge="${id}">${n.merged?"编辑合入记录":"调整计划"}</button>
+      ${!n.merged?`<button class="rl-primary" data-merge="${id}" data-actual>登记实际合入</button>`:""}`;
+  }
+
+  async function openMerge(key,actual) {
+    const g=generation, request=++traceSeq;
+    const n=calendar.nodes.find(x=>x.flow && String(flowId(x))===key)
+      || traceDetail?.intents?.map(i=>({...i,intent:i.id,version:i.rev})).find(x=>flowId(x)===key)
+      || traceDetail?.targets?.map(t=>({...t,route:t.id,main_version:t.version,version:t.rev})).find(x=>String(flowId(x))===key);
+    if (!n || !editable()) return;
+    const data=n.intent ? await api(base+"versions") : null;
+    if (!alive(g) || request!==traceSeq) return;
+    if (data && data.serial!==calendar.serial) return load();
+    show((actual?"登记实际合入":"编辑合入记录")+" · "+e(n.version),mergeForm(e,n,mainTrunks(),data?.versions || [],actual));
+  }
+
   async function trace(id, feature = null, pending = "") {
     const g = generation, request = ++traceSeq;
     const data = await api(base+"trace?"+query(feature ? {feature,...(pending ? {revision:pending} : {})} : {id}));
@@ -360,11 +394,12 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       return;
     }
     traceId = id;
-    traceDetail = data;
+    traceDetail = {...data,pending};
     const {feature:f, revisions, targets, links, related} = data;
     const r = targets.find(x => x.id === id);
     const title = featureLabel(f);
     const fromPlan = f.subsystem === "特性分支" && f.code === f.branch;
+    const intents = data.intents || [];
     const graph = `<div class="rl-row"><small>${e(f.subsystem)} / ${e(f.branch)} · 拉出 ${e(f.forked_at || "待补录")}</small>
         <div class="rl-wrap">
           ${editable() ? `<button data-edit-feature="origin">编辑特性</button>` : ""}
@@ -374,10 +409,13 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <small>拉出节点</small>${label(f)}${f.source===f.version ? "" : `<small>${e(f.source)}</small>`}</button>
         <div class="rl-revs"><small>${fromPlan ? "特性版本" : "子系统节点"}</small>${revisions.map(v => `<b class="${v === (r?.rev || pending) ? "on" : ""}">${e(v)}</b>`).join("")}</div>
         <div>${targets.map(t => `<button data-trace="${t.id}" class="${t.merged ? "merged" : ""}" aria-pressed="${id === t.id}">
-          ${e(t.rev)} → ${label(t)} ${badge(t)}</button>`).join("") || "暂无目标包"}</div></div>`;
-    if (feature && !pending && targets.length) return trace(targets[0].id);
+          ${e(t.rev)} → ${label(t)} ${badge(t)}</button>`).join("")}
+          ${intents.map(i=>`<div><b>${e(i.rev)} → ${e(destination(i))}</b>
+            <p>${i.merged?"已合入 "+e(i.merged):"预计合入 "+e(i.plan || "日期待定")}</p>
+            ${mergeButtons({...i,intent:i.id})}</div>`).join("") || (targets.length?"":"暂无目标包")}</div></div>`;
+    if (feature && !pending && !intents.length && targets.length) return trace(targets[0].id);
     const sfds = (data.sfds || []).map(doc => sfdsDetails(doc,e)).join("");
-    if (!r) return show(title, graph+sfds+`<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`, true);
+    if (!r) return show(title, graph+sfds+(intents.some(i=>!pending || i.rev===pending) ? "<p>目标版本待定，暂不计入具体版本包。</p>" : `<p>${e(pending || "该特性")} 尚未安排合入，不计入任何目标包。</p>`), true);
     const sr = links.filter(x => x.kind === "sr");
     const issues = links.filter(x => x.kind === "issue");
     const numbers = new Map(links.map(l=>[l.id,l.number]));
@@ -393,6 +431,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         ${r.stamp ? `<button data-jump="${r.target}" data-stamp="${r.stamp.slice(0,10)}">查看整机包</button>` : "<small>主干待排期</small>"}</div>
       ${r.feature_test_plan ? `<div class="rl-date"><b>特性转测</b>${e(r.feature_test_plan)}<b>主干转测</b>${e(r.test_plan || "待定")}</div>` : ""}
       <div class="rl-date"><b>合入</b><span>计划 ${e(r.plan || "待定")}</span><strong>实际 ${e(r.merged || "待定")}</strong></div>${schedule(r.feature_test_plan ? {...r,test_plan:null} : r)}
+      <div class="rl-wrap">${mergeButtons({...r,route:r.id})}</div>
       ${editable() ? `<details><summary>更新合入与随包</summary><form data-op="route" data-id="${id}">
         <label>特性预计转测<input type="datetime-local" name="feature_test_plan" value="${e(r.feature_test_plan || "")}"></label>
         <div class="rl-wrap"><label>计划合入<input type="datetime-local" name="plan" value="${e(r.plan || "")}"></label>
@@ -419,7 +458,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const {matches} = data;
     $(".rl-results").innerHTML = matches.map(m => `<button data-jump="${m.node}" data-stamp="${m.stamp?.slice(0,10) || ""}" data-open="${m.route || ""}" data-feature="${m.feature || ""}" data-rev="${e(m.rev || "")}" ${!m.stamp && !m.route && !m.feature && !canImport()?"disabled":""}>
       <b>${m.number ? e(m.number)+" · " : ""}${m.name ? featureLabel(m) : e(m.code)}</b>
-      <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp?.slice(0,10) || "待排期")}</small></button>`).join("")
+      <small>${m.rev && m.rev!==m.code ? e(m.rev)+"　" : ""}${m.feature_test_plan ? "特性转测 "+e(m.feature_test_plan)+" · " : ""}${m.intent ? (m.merged?"已合入 ":"预计合入 ")+e(m.dest)+" · 来源 " : m.feature ? "待安排 · 来源 " : ""}${label(m)} · ${e(m.stamp?.slice(0,10) || "待排期")}</small></button>`).join("")
       || "<small>未找到对应版本或关联记录</small>";
   }
 
@@ -448,10 +487,10 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (action!=="preset") {
       const convert = action==="convert";
       const source = editing ? null : node;
-      if (!editing && (!source || source.route || source.id!==code)) return;
+      if (!editing && (!source || source.flow || source.id!==code)) return;
       const title = {origin:"编辑特性",target:"添加合入目标",fork:"拉出特性",convert:"转为特性分支"}[action];
       const suffix = editing ? e(traceDetail.feature.code) : label(source);
-      show(title+" · "+suffix,forkForm(e,source,data.versions,convert,editing ? traceDetail : null,action));
+      show(title+" · "+suffix,forkForm(e,source,data.versions,convert,editing ? traceDetail : null,action,mainTrunks()));
       $(".rl-fork :is(select,input)")?.focus();
       return;
     }
@@ -534,15 +573,18 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       const day = op==="preset" ? body.rows[0].time.slice(0,10) : body.day;
       return loadYear(day ? Number(day.slice(0,4)) : year,day);
     }
-    if (op === "fork" || op === "target" || op === "origin") {
-      const day = (result.stamp || body.time || "").slice(0,10);
-      const scheduled = day && result.route;
-      if (op === "target" && trunk) trunk = "";
+    if (["fork","target","intent","route"].includes(op)) {
+      const day = (result.stamp || body.merged || body.plan || body.time || body.forked_at || "").slice(0,10);
+      if (op === "target" || op==="intent") trunk = "";
       const outside = day && (day < calendar.range.from || day > calendar.range.to);
-      await load(outside ? day : center, scheduled ? -result.route : result.origin);
-      if (!alive(g+1) || (op === "fork" && scheduled)) return;
-      const route = result.route || current;
-      return route ? trace(route) : trace(null,result.feature);
+      await load(outside ? day : center, op==="route" ? -body.id : flowId(result));
+      if (current && alive(g+1) && op==="route" && seq+1===traceSeq) return trace(current);
+      return;
+    }
+    if (op==="origin") {
+      await load();
+      if (alive(g+1)) return current ? trace(current) : trace(null,result.feature);
+      return;
     }
     if (op === "node") return load(result.stamp.slice(0,10),result.target);
     if (op === "preset") {
@@ -560,6 +602,19 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (!btn || btn.type === "submit" && btn.form) return;
     const d = btn.dataset;
     if ("close" in d) return close();
+    if ("full" in d) {
+      const full=root.classList.toggle("rl-full");
+      btn.textContent=full?"退出放大":"放大查看";
+      btn.setAttribute("aria-pressed",String(full));
+      return;
+    }
+    if (d.merge) return openMerge(d.merge,"actual" in d);
+    if ("nextTarget" in d) {
+      const current=node;
+      await trace(null,current.feature,current.version);
+      if (node===current && traceDetail?.feature.id===current.feature) return openPreset(null,"","target");
+      return;
+    }
     if ("sfds" in d) {
       const g = generation, request = ++traceSeq;
       const data = await api(base+"sfds");
@@ -596,7 +651,12 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (d.locate) return load(d.locate);
     if (d.branches) return expand(btn);
     if (d.featureId) return trace(null, +d.featureId, d.pending);
-    if ("node" in d) return selectNode(calendar.nodes.find(n => n.id === +d.node));
+    if ("node" in d || d.selectFlow) {
+      const selected=calendar.nodes.find(n=>String(n.id)===(d.node || d.selectFlow));
+      await selectNode(selected);
+      if (selected===node && selected.flow) $(".rl-detail").scrollIntoView({block:"nearest"});
+      return;
+    }
     if ("sub" in d) { sub = d.sub; page = 1; return list(); }
     if ("scope" in d) { scope = d.scope; page = 1; return list(); }
     if (d.pageNo) { page = +d.pageNo; return list(); }
@@ -622,7 +682,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       <button class="rl-primary">添加策略</button></form>`);
     if ("preset" in d) return openPreset(trunk);
     if ("fork" in d || "convert" in d) return openPreset(node.id,"","convert" in d ? "convert" : "fork");
-    if ("editNode" in d && editable() && node && !node.route) return show("编辑版本 · "+label(node),nodeForm(e,node));
+    if ("editNode" in d && editable() && node && !node.flow) return show("编辑版本 · "+label(node),nodeForm(e,node));
     if ("editPlan" in d) return editPlan();
     if ("addFeature" in d || "addMain" in d || "remove" in d) return changeRows(btn,e);
     if ("download" in d) return download(d.download,d.kind);
@@ -635,6 +695,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
   }
 
   async function change(input) {
+    if (input.matches("[data-destination]")) return changeDestination(input);
     if (input.matches("[data-span]")) { days = +input.value; return load(); }
     if (input.matches("[data-trunk]")) {
       trunk = input.value;
@@ -665,7 +726,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     if (term) timer = setTimeout(() => search(term).catch(error), 200);
   });
   root.addEventListener("keydown", ev => {
-    if (ev.key === "Escape") { hideSearch(); previewDay(root,null); }
+    if (ev.key === "Escape") { if (!$("dialog[open]") && root.classList.contains("rl-full")) $("[data-full]")?.click(); hideSearch(); previewDay(root,null); }
     if (ev.key === "Enter" && ev.target.matches(".rl-find input")) $(".rl-results button")?.click();
   });
   root.addEventListener("focusout", ev => {
@@ -681,7 +742,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       body.codes = values.getAll("codes");
     }
     if (op === "preset") body.rows = presetRows(form,year ? "" : trunk);
-    if (["fork","target","origin"].includes(op)) {
+    if (["fork","target","origin","intent"].includes(op)) {
       if (body.origin) body.origin = Number(body.origin);
       body.target = body.target ? Number(body.target) : null;
       if (form.dataset.convert) body.convert = Number(form.dataset.convert);

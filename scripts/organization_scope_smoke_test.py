@@ -344,6 +344,40 @@ def main():
                     raise RuntimeError("Organization route did not serve the SPA")
             admin_opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
             request_json(admin_opener, base_url, "/api/login", "POST", {"username": "admin", "password": "admin123"})
+            # Root can grant independent, exact-team roles to an existing WS user.
+            admin_path = "/api/module-admins"
+            assert request_json(admin_opener, base_url, admin_path)["grants"] == []
+            grant = dict(org_id=ws_teams["RS"]["id"], user_id=ws_user_id, module_key="releases")
+            for action in ("GET", "POST"):
+                expect_http_status(ws_opener, base_url, admin_path, 403, action, grant if action=="POST" else None)
+            expect_http_status(admin_opener, base_url, admin_path, 400, "POST", dict(grant, module_key="team-maps"))
+            gid = request_json(admin_opener, base_url, admin_path, "POST", grant)["id"]
+            expect_http_status(admin_opener, base_url, admin_path, 409, "POST", grant)
+            rs_path = ws_teams["RS"]["path"]
+            def in_rs(path, method="GET", payload=None):
+                return request_json(ws_opener, base_url, path, method, payload, rs_path)
+            info = in_rs("/api/me")
+            assert info["organization"]["selected"]["managed_modules"] == ["releases"]
+            assert not info["permissions"]["isAdmin"] and not info["permissions"]["canGrantTeamMaps"]
+            assert not info["permissions"]["operations"]["team-maps"]["view"]
+            assert not request_json(ws_opener, base_url, "/api/org-context")["selected"]["managed_modules"]
+            in_rs("/api/releases/trunk", "POST", dict(serial=in_rs("/api/releases/trunks")["serial"], code="R1", name="R1"))
+            expect_http_status(ws_opener, base_url, "/api/meeting-topic-types", 403, "POST", {"name":"RS"}, rs_path)
+            expect_http_status(ws_opener, base_url, "/api/team-posts", 403, "POST", {}, rs_path)
+            expect_http_status(ws_opener, base_url, "/api/users", 403, org_path=rs_path)
+            expect_http_status(ws_opener, base_url, "/api/team-maps", 403, org_path=rs_path)
+            topic = "/api/meeting-topic-types"
+            mid = request_json(admin_opener, base_url, admin_path, "POST", dict(grant,module_key="meetings"))["id"]
+            assert in_rs("/api/org-context")["selected"]["managed_modules"] == ["meetings","releases"]
+            in_rs(topic, "POST", {"name":"RS团队议题"})
+            expect_http_status(ws_opener, base_url, topic, 403, "POST", {"name":"分支越权"}, "ess/mo/ws")
+            expect_http_status(ws_opener, base_url, f"/api/meetings/{root_meeting_id}/copy-agenda",
+                               404, "POST", {}, rs_path)
+            request_json(admin_opener, base_url, f"{admin_path}/{gid}", "DELETE")
+            assert in_rs("/api/org-context")["selected"]["managed_modules"] == ["meetings"]
+            expect_http_status(ws_opener, base_url, "/api/releases/trunk", 403, "POST", {}, rs_path)
+            request_json(admin_opener, base_url, f"{admin_path}/{mid}", "DELETE")
+            expect_http_status(ws_opener, base_url, topic, 403, "POST", {"name":"已撤销"}, rs_path)
             admin_parent_thanks = request_json(
                 admin_opener,
                 base_url,

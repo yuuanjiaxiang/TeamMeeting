@@ -1,0 +1,18 @@
+{
+  "intervalMinutes": 30,
+  "teams": {
+    "ess/mo/rs": {
+      "pbiId": "2799",
+      "subSystem": "RS",
+      "listEndpoint": "auto",
+      "pageSize": 10,
+      "timeoutSeconds": 12,
+      "oauth": {
+        "tokenEndpoint": "https://identity.example.invalid/oauth/token",
+        "clientId": "replace-with-registered-client-id",
+        "clientAuth": "basic",
+        "credentialFile": "/var/lib/teamloop-secrets/rs/star.json"
+      }
+    }
+  }
+}

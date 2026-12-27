@@ -39,6 +39,89 @@ def require_error(operation, error):
     raise AssertionError("expected failure")
 
 
+def oauth_scenario(folder, app, httpd, admin, base, route, org):
+    from team_loop import star_sfds as client, sfds_worker as timer, star_oauth as tokens
+    from urllib.parse import parse_qs
+
+    with tempfile.TemporaryDirectory(prefix="dedicated-star-") as location:
+        file = Path(location)/"credential.json"
+        endpoint = "https://identity.invalid/oauth/token"
+        spec = dict(tokenEndpoint=endpoint, credentialFile=str(file), clientId="rs-task")
+        team = dict(pbiId="2799", subSystem="RS", listEndpoint=client.LIST,
+                    timeoutSeconds=7, pageSize=30, oauth=spec)
+        credential = dict(team=route, token_endpoint=endpoint, client_id="rs-task",
+                          refresh_token="fixture-first", client_secret="fixture-secret")
+        file.write_text(json.dumps(credential))
+        file.chmod(0o600)
+        cfg = folder/"test-settings.json"
+        def settings(**kwargs):
+            cfg.write_text(json.dumps(dict(teams={route:dict(team,**kwargs)})))
+            return timer.load_settings(cfg)
+        for patch_values in (dict(pageSize=0), dict(timeoutSeconds=90), dict(cookieNames=["SSO"]),
+                             dict(oauth=dict(spec,tokenEndpoint="http://identity.invalid/token")),
+                             dict(oauth=dict(spec,credentialFile=str(folder/"secret")))):
+            require_error(lambda:settings(**patch_values), ValueError)
+        httpd.sfds_worker = worker = timer.Worker(*settings())
+        url = base+"/api/module-admins"
+        listing = request_json(admin, url)
+        assert "credential" not in json.dumps(listing) and "fixture" not in json.dumps(listing)
+        task, = listing["integrations"]
+        assert task["org_id"] == org and not task["enabled"] and task["mode"] == "OAuth"
+        grant = dict(org_id=org, enabled=True, revision=task["revision"])
+        request_json(admin, url+"/star", "POST", dict(grant, revision="stale"), 409)
+        normal = login(base, "user", "user123")
+        request_json(normal, url+"/star", "POST", grant, 403)
+        with patch.object(tokens, "HTTPSConnection") as auth, patch.object(client, "HTTPSConnection") as star:
+            worker.sync(route)
+            assert not auth.called and not star.called
+            request_json(admin, url+"/star", "POST", grant)
+            assert worker.wake.is_set()
+            oauth = auth.return_value
+            reply = oauth.getresponse.return_value
+            reply.status = 200
+            reply.read.return_value = json.dumps(dict(access_token="fixture-access", token_type="Bearer",
+                                                      refresh_token="fixture-rotated", expires_in=300)).encode()
+            service = star.return_value
+            response = service.getresponse.return_value
+            response.status = 200
+            response.read.side_effect = [json.dumps(dict(code=200, data=data)).encode() for data in
+                                          (page([feature("S77","FeaAuth")], size=30), [sr("SR77")])]
+            worker.sync(route)
+            auth.assert_called_once_with("identity.invalid", None, timeout=7)
+            assert oauth.request.call_args.args == ("POST","/oauth/token")
+            form = parse_qs(oauth.request.call_args.kwargs["body"])
+            assert form == {"grant_type":["refresh_token"],"refresh_token":["fixture-first"]}
+            assert json.loads(file.read_text())["refresh_token"] == "fixture-rotated"
+            assert os.name != "posix" or file.stat().st_mode & 0o077 == 0
+            assert service.request.call_count == 2
+            assert json.loads(service.request.call_args_list[0].kwargs["body"])["sfdsQueryCondition"]["pageSize"] == 30
+            for call in service.request.call_args_list:
+                headers = call.kwargs["headers"]
+                assert headers["Authorization"] == "Bearer fixture-access" and "Cookie" not in headers
+            request_json(admin, url+"/star", "POST", dict(grant,enabled=False))
+            worker.sync(route)
+            assert oauth.request.call_count == 1
+            request_json(admin, url+"/star", "POST", grant)
+            worker.teams[route]["pbiId"] = "2800"
+            worker.sync(route)
+            assert oauth.request.call_count == 1
+            worker.teams[route]["pbiId"] = "2799"
+            reply.status = 400
+            reply.read.return_value = b'{"error":"invalid_grant","error_description":"fixture-private"}'
+            require_error(lambda: worker.sync(route),client.SyncError)
+            assert "fixture-rotated" in oauth.request.call_args.kwargs["body"]
+            worker.sync(route)
+            assert oauth.request.call_count == 2 and service.request.call_count == 2
+            listing = request_json(admin, url)
+            assert not listing["integrations"][0]["enabled"]
+            assert "fixture" not in json.dumps(listing)
+            with app.connect() as db:
+                assert "fixture-" not in str(list(db.iterdump()))
+        del httpd.sfds_worker
+    print("PASS dedicated OAuth, root approval, scope binding, rotation, revocation, expiry, redaction")
+
+
+
 def exercise(folder, app, httpd):
     from team_loop import star_sfds as client, release_sfds as store, sfds_worker as timer
     from team_loop.release_import import Importer, preset_rows, feed_rows
@@ -236,6 +319,7 @@ def exercise(folder, app, httpd):
         request_json(admin, base+"/api/logout", "POST", {})
         require_error(lambda: worker.sync(route), client.SyncError)
         assert not worker.sessions
+    oauth_scenario(folder, app, httpd, login(base, "admin", "admin123"), base, route, org)
     event = threading.Event()
     ticks = []
     fast = timer.Worker(.03, {route:cfg})

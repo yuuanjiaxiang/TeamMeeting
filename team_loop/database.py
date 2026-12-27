@@ -1783,3 +1783,5 @@ def init_db():
         sync_members_with_users(conn)
         from .atlas_access import install as install_atlas
         install_atlas(conn)
+        from .module_admin import install as install_delegation
+        install_delegation(conn)

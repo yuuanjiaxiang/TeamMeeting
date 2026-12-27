@@ -1,0 +1,17 @@
+#delegationDialog { width:min(740px,94vw); max-height:88dvh; border:1px solid #dce4ef; border-radius:16px; padding:24px; color:#1c2f4a; }
+#delegationDialog::backdrop { background:#12264261; }
+#delegationDialog :is(h2,h3,p) { margin:0; }
+#delegationDialog h2 { font-size:20px; }
+#delegationDialog h3 { margin:22px 0 6px; font-size:16px; }
+#delegationDialog p { color:#556885; line-height:1.6; font-size:13px; }
+#delegationDialog .delegate-line, #delegationDialog label { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:9px 0; }
+#delegationDialog .delegate-line :last-child { margin-left:auto; }
+#delegationDialog label select { width:auto; flex:1; }
+#delegationDialog form { display:grid; grid-template-columns:1fr 1.6fr 1fr auto; gap:8px; margin:12px 0; }
+#delegationDialog :is(input,select) { min-width:0; }
+#delegationDialog button { width:auto; white-space:nowrap; }
+#delegationDialog [data-grants] { max-height:22vh; overflow:auto; }
+#delegationDialog [data-grants] .delegate-line { border-top:1px solid #e1e7f1; font-size:14px; }
+#delegationDialog [data-star] { background:#f3f7fc; border-radius:10px; padding:10px 15px; }
+#delegationDialog [role=alert] { color:#b53123; font-size:14px; margin-top:8px; }
+@media (max-width:660px) { #delegationDialog form { grid-template-columns:1fr 1fr; } }

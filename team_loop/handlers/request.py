@@ -1,4 +1,5 @@
 from ..permissions import *
+from .. import module_admin
 from ..runtime_performance import backup_gate, serve_asset
 import time
 
@@ -338,6 +339,8 @@ class RequestHandlerMixin:
         meeting = conn.execute("SELECT id, org_unit_id FROM meetings WHERE id=?", (meeting_id,)).fetchone()
         if not meeting:
             raise AppError(404, "Meeting not found")
+        if self.manages_module("meetings", user, conn):
+            self.require_current_org_unit_access(conn, meeting["org_unit_id"], user)
         self.require_org_unit_access(conn, meeting["org_unit_id"], user)
         return meeting
 
@@ -353,6 +356,8 @@ class RequestHandlerMixin:
         ).fetchone()
         if not item:
             raise AppError(404, "Agenda item not found")
+        if self.manages_module("meetings", user, conn):
+            self.require_current_org_unit_access(conn, item["org_unit_id"], user)
         self.require_org_unit_access(conn, item["org_unit_id"], user)
         return item
 
@@ -367,11 +372,15 @@ class RequestHandlerMixin:
             if worker and context["selected"] and self.path.split("?", 1)[0] in ("/api/me", "/api/org-context"):
                 worker.offer(conn, context["selected"], user, getattr(self, "current_session_id", None),
                              self.headers.get("Cookie"))
+            managed = module_admin.grants(conn, user)
+
         def navigation(unit):
+            if unit:
+                unit = dict(unit, managed_modules=managed.get(unit["id"], []))
             if not unit or not unit.get("read_only"):
                 return unit
             return {k: unit[k] for k in ("id", "parent_id", "name", "slug", "depth", "path",
-                                        "label_path", "route", "read_only")}
+                                        "label_path", "route", "read_only", "managed_modules")}
 
         return {"selected": navigation(context["selected"]),
                 "accessible": [navigation(u) for u in context["accessible"]]}
@@ -527,6 +536,25 @@ class RequestHandlerMixin:
             return None
         return dict(user)
 
+    def manages_module(self, module, user, conn=None):
+        if not user or user.get("role") != "user" or module not in module_admin.MODULES:
+            return False
+        if conn is None:
+            with connect() as db:
+                return self.manages_module(module, user, db)
+        grants = module_admin.grants(conn, user)
+        if not grants:
+            return False
+        unit = self.organization_context(conn, user)["selected"]
+        path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
+        return bool(unit and (not path or unit["path"].lower() == path) and module in grants.get(unit["id"], ()))
+
+    def require_meeting_admin(self):
+        actor = self.current_user()
+        if actor["role"] != "admin" and not self.manages_module("meetings", actor):
+            raise AppError(403, "仅当前团队的会议管理员可操作")
+        return actor
+
     def require_admin(self):
         user = self.current_user()
         if user["role"] != "admin":
@@ -578,6 +606,8 @@ class RequestHandlerMixin:
         if not user and action != "view":
             raise AppError(401, "请先登录")
         if user and user.get("role") == "admin":
+            return
+        if self.manages_module(module_key, user):
             return
         if module_key not in MODULE_KEYS:
             raise AppError(403, "当前账号无权访问该模块")
@@ -652,6 +682,8 @@ class RequestHandlerMixin:
         user = self.current_user(required=not self.is_public_read_api(method, path))
         self.api_user = user
         parts = path.strip("/").split("/")
+        if parts[:2] == ["api", "module-admins"]:
+            return module_admin.manage(self, user, method, parts[2:])
         action = {"GET": "view", "POST": "create", "PATCH": "edit", "DELETE": "delete"}.get(method, "view")
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
             action = "view"
@@ -663,7 +695,8 @@ class RequestHandlerMixin:
             with connect() as conn:
                 selected = self.organization_context(conn, user)["selected"]
                 requested = self.headers["X-Team-Org-Path"].strip().strip("/").lower().removeprefix("org/")
-                if not selected or selected["read_only"] or selected["path"].lower() != requested:
+                if (not selected or selected["path"].lower() != requested or
+                        selected["read_only"] and not self.manages_module(module, user, conn)):
                     raise AppError(403, "当前团队为只读，请切回有操作权限的团队")
         if parts[:2] == ["api", "releases"]:
             return self.route_releases(user, method, parts[2:], query)

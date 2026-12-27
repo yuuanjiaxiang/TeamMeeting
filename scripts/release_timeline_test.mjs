@@ -4,7 +4,7 @@ import { bindTimeline, dayBoundaries, layout, normalizeCalendar, period, shiftDa
 const today = "2027-01-01";
 const range = period(today, 84);
 assert.deepEqual(range, {from:"2026-11-20", to:"2027-02-11"});
-for (const days of [28,56,84]) {
+for (const days of [15,30,45,60,90,120]) {
   const current = period(today,days);
   assert.equal(period(shiftDay(today,days),days).from,shiftDay(current.to,1));
   assert.equal(period(shiftDay(today,-days),days).to,shiftDay(current.from,-1));
@@ -23,10 +23,10 @@ const data = {
 const html = timeline(data,3,range,today,e);
 assert.equal(html.match(/class="rl-branch"/g).length,2);
 assert.equal(html.match(/class="rl-track"/g).length,2);
-assert.match(html,/class="rl-date-axis"/);
+assert.match(html,/class="rl-ruler"/);
 assert.doesNotMatch(html,/rl-curve-|class="rl-lines"[^>]*>\s*<svg/);
 assert.equal(html.match(/data-node=/g).length,4);
-assert.equal(html.match(/class="rl-day"/g).length,2);
+assert.ok(html.match(/class="rl-day"/g).length>=5);
 assert.equal(html.match(/class="rl-day rl-now"/g).length,1);
 assert.match(html,/data-node="3" aria-pressed="true"/);
 assert.match(html,/data-branches="1"/);
@@ -40,11 +40,11 @@ const parallel = {
   nodes:["main","master","C","D"].map((code,i)=>record(i+1,code,"2027-01-02 09:00"))
 };
 const four = layout(parallel,range,1200);
-assert.equal(four.main,null);
+assert.equal(four.rows.length,4);
 assert.equal(new Set(four.events.map(item=>item.x)).size,1);
 assert.equal(new Set(four.events.map(item=>item.lane.y)).size,4);
 const parallelHtml = timeline(parallel,1,range,today,e);
-const trackPositions = [...parallelHtml.matchAll(/class="rl-track" style="top:(\d+)px/g)].map(m=>Number(m[1]));
+const trackPositions = [...parallelHtml.matchAll(/class="rl-rail-bg" style="top:(\d+)px/g)].map(m=>Number(m[1]));
 assert.deepEqual(trackPositions,parallel.trunks.map(t=>four.lanes.get(t.code).y));
 const filtered = layout({...parallel,nodes:[parallel.nodes[2]]},range,1200);
 assert.equal(filtered.lanes.get("C").color,four.lanes.get("C").color);
@@ -60,7 +60,7 @@ const p = id => graph.events.find(entry=>entry.n.id===id);
 assert.ok(p(1).x < p(2).x && p(2).x < p(4).x);
 assert.equal(p(2).x,p(3).x);
 assert.equal(p(2).x,graph.dayX(today));
-assert.ok(p(2).lane.y < graph.mid && p(3).lane.y > graph.mid);
+assert.ok(p(2).lane.y < p(3).lane.y);
 assert.ok(graph.dayX("2026-12-31") > p(1).x && graph.dayX("2026-12-31") < p(2).x);
 assert.ok(graph.dayX("2027-01-02") > p(4).x);
 assert.equal(graph.width,1630);
@@ -89,20 +89,20 @@ assert.match(timeline(withFeaturePlans(featureView),-2,range,today,e),/data-node
 assert.throws(()=>normalizeCalendar({},range),/排期数据不完整/);
 assert.throws(()=>normalizeCalendar({nodes:[{}]},range),/分支或转测日期/);
 const paired = withFeaturePlans({...data, feature_plans:[feature, {...feature,route:4,target:4,stamp:"2027-01-02 09:00"}]});
-assert.equal(paired.trunks.length,data.trunks.length+1);
+assert.equal(paired.trunks.length,data.trunks.length);
 assert.equal(paired.nodes.length,data.nodes.length+2);
 const mixed = layout(paired,range,1630);
 assert.equal(timeline(paired,3,range,today,e,1630,true).match(/data-lane=/g).length,2);
 const f = mixed.events.find(row=>row.n.id===-2);
 assert.equal(f.x,p(2).x);
 assert.notEqual(f.lane.y,mixed.events.find(row=>row.n.id===2).lane.y);
-assert.equal(f.lane,mixed.events.find(row=>row.n.id===-4).lane);
+assert.notEqual(f.lane,mixed.events.find(row=>row.n.id===-4).lane);
 const featureOnly = withFeaturePlans({...data,nodes:[],feature_plans:[feature]});
 const featureHtml = timeline(featureOnly,-2,range,today,e);
 assert.match(featureHtml,/data-node="-2" aria-pressed="true"/);
-assert.match(featureHtml,/特性 · &lt;feature>/);
-assert.match(featureHtml,/关联 A \/ V2/);
-assert.match(featureHtml,/→ A · V2<\/span>/);
+assert.match(featureHtml,/&lt;feature>/);
+assert.match(featureHtml,/预计合入 A · V2/);
+assert.match(featureHtml,/→ A · V2<\/small>/);
 assert.doesNotMatch(featureHtml,/data-node="2"|<feature>|undefined|NaN/);
 
 // B is the source even when the delivery belongs to A. Same-day and earlier
@@ -113,31 +113,41 @@ for (const stamp of ["2026-12-26 09:00","2027-01-01 08:00","2027-01-04 09:00"]) 
     {...fromB,route:7,target:4,stamp:"2027-01-06 09:00"}]});
   const fork = layout(branchData,range,1300);
   const parent = fork.events.find(row=>row.n.id===3);
-  assert.equal(fork.lanes.get(-5).y,parent.lane.y+fork.pitch);
+  assert.equal(fork.lanes.get("f-2").y,parent.lane.y+56);
   const rendered = timeline(branchData,3,range,today,e,1300);
-  assert.ok(rendered.includes('<path d="M'+parent.x+' '+parent.lane.y+' C'));
-  assert.match(rendered,/来自 B · V3/);
-  assert.match(rendered,/拉出自 B \/ V3 · 关联 A \/ V2/);
+  assert.ok(rendered.includes('<path class="rl-entry-path" d="M'+parent.x+' '+parent.lane.y+' C'));
+  assert.match(rendered,/拉出自 B · V3/);
+  assert.match(rendered,/B · V3 → A · V2/);
   assert.equal(rendered.match(/class="rl-track"/g).length,2);
-  assert.equal(rendered.match(/class="rl-branch"/g).length,3);
+  assert.equal(rendered.match(/class="rl-branch"/g).length,2);
   assert.doesNotMatch(rendered,/undefined|NaN/);
 }
 const clipped = withFeaturePlans(normalizeCalendar({...data,nodes:[],feature_plans:[fromB]},range,"B"));
 const outside = timeline(clipped,-2,range,today,e);
 assert.match(outside,/stroke-dasharray/);
-assert.match(outside,/来自 B · V3/);
+assert.match(outside,/拉出自 B · V3/);
 assert.doesNotMatch(outside,/data-node="3"|undefined|NaN/);
+
+const intent = {...fromB,route:null,intent:8,main_version:null,target:null,plan:"2027-01-12 12:00",forked_at:"2026-12-28 12:00"};
+const show = n=>timeline(withFeaturePlans({...data,flows:[n]}),"i8",range,today,e);
+assert.match(show(intent),/rl-flow planned active/);
+assert.match(show(intent),/stroke-dasharray="6 5"/);
+assert.match(show(intent),/预计 01\/12 · 15 天/);
+assert.match(show(intent),/A · 版本待定/);
+assert.match(show({...intent,merged:"2027-01-10"}),/已合入 01\/10 · 13 天/);
+assert.doesNotMatch(show({...intent,merged:"2027-01-10"}),/stroke-dasharray/);
+assert.match(show({...intent,trunk:null,plan:null,intent:null,rev_id:9}),/data-node="u9"/);
 
 const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
 const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>
   record(i*22+j,code,shiftDay(today,3*j-30)+" 09:00")));
 const dense = layout({trunks,nodes},range,760);
-assert.equal(dense.main.code,"主线");
-assert.equal(dense.lanes.get("主线").y,dense.mid);
+assert.equal(dense.rows[1].code,"主线");
+assert.equal(dense.lanes.get("主线").y,dense.rows[1].y);
 assert.ok(dense.width>760);
 for (const [i,entry] of dense.events.entries()) {
   assert.equal(entry.x,dense.days[Math.floor(i/3)].x);
-  if (i>=3) assert.ok(entry.x-dense.events[i-3].x>=140);
+  if (i>=3) assert.ok(entry.x-dense.events[i-3].x>=110);
 }
 const one = timeline({trunks,nodes:nodes.slice(0,1)},0,range,"2028-01-01",e,760);
 assert.doesNotMatch(one,/rl-now|rl-curve-|NaN|undefined/);

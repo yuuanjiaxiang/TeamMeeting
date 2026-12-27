@@ -18,7 +18,9 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
 
     def process_request(self, request, client_address):
         request.settimeout(20)
-        if not self._worker_slots.acquire(blocking=False):
+        # Allow a brief burst of parallel page loads to reuse a finishing worker.
+        # Sustained overload still receives a bounded 503 with Retry-After.
+        if not self._worker_slots.acquire(timeout=0.25):
             try:
                 request.settimeout(1)
                 payload = b'{"error":"Server busy; retry later"}'

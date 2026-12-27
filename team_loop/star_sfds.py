@@ -20,13 +20,16 @@ class ShapeError(SyncError):
     pass
 
 
-def post(endpoint, body, cookie):
+def post(endpoint, body, cookie=None, *, bearer=None, timeout=12):
     if endpoint not in (LIST, RELATION):
         raise SyncError("未知的 STAR 查询")
-    conn = HTTPSConnection(HOST, timeout=12)
+    if bool(cookie) == bool(bearer):
+        raise SyncError("请选择一种 STAR 授权方式")
+    auth = {"Authorization": "Bearer "+bearer} if bearer else {"Cookie": cookie}
+    conn = HTTPSConnection(HOST, timeout=timeout)
     try:
         conn.request("POST", ROOT + endpoint, body=json.dumps(body).encode(),
-                     headers={"Accept": "application/json", "Content-Type": "application/json", "Cookie": cookie})
+                     headers={"Accept": "application/json", "Content-Type": "application/json", **auth})
         response = conn.getresponse()
         if response.status in (401, 403) or 300 <= response.status < 400:
             raise SyncError(LOGIN_ERROR)
@@ -126,7 +129,7 @@ def page_info(data, page):
 def collect(team, old, request, previous_path=None):
     """Fetch all pages before joining. Never infer SR relationships from HTML or names."""
     system = team["subSystem"]
-    condition = dict(pageNo=1, pageSize=10, pbiId=team["pbiId"], subSystem=system)
+    condition = dict(pageNo=1, pageSize=team.get("pageSize", 10), pbiId=team["pbiId"], subSystem=system)
     # The examples disagree about which path serves the list. Probe ONLY with a list
     # query, never reinterpret an array from that probe as a requirement for an SFDS.
     setting = team.get("listEndpoint", "auto")

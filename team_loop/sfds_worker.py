@@ -5,7 +5,7 @@ import re
 import threading
 import time
 
-from . import config, release_sfds, star_sfds
+from . import config, release_sfds, star_sfds, star_oauth
 from .common import connect, now_iso, parse_cookies
 from .database import organization_rows
 from .release_schema import ensure_release_schema
@@ -17,15 +17,26 @@ def load_settings(path):
     minutes, teams = cfg.get("intervalMinutes", 30), cfg["teams"]
     if type(minutes) is not int or not 1 <= minutes <= 1440 or not isinstance(teams, dict) or not teams:
         raise ValueError
+    credential_files = set()
     for route, team in teams.items():
         if not re.fullmatch(r"[a-z0-9-]+(?:/[a-z0-9-]+)*", route) or not isinstance(team, dict):
             raise ValueError
         names = team.get("cookieNames", [])
         secret = team.get("cookieFile")
+        if "oauth" in team:
+            star_oauth.validate(team["oauth"])
+            path = Path(team["oauth"]["credentialFile"]).resolve()
+            if path in credential_files:
+                raise ValueError
+            credential_files.add(path)
+        for name, default, minimum, maximum in (("pageSize", 10, 1, 100), ("timeoutSeconds", 12, 3, 60)):
+            value = team.get(name, default)
+            if type(value) is not int or not minimum <= value <= maximum:
+                raise ValueError
         if (not re.fullmatch(r"[0-9]{1,32}", team["pbiId"])
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,32}", team["subSystem"])
                 or team.get("listEndpoint", "auto") not in ("auto", star_sfds.LIST, star_sfds.RELATION)
-                or not isinstance(names, list) or bool(names) == bool(secret)
+                or not isinstance(names, list) or sum((bool(names), bool(secret), "oauth" in team)) != 1
                 or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", n) or n.lower() == "weekly_session" for n in names)
                 or secret and not Path(secret).is_absolute()):
             raise ValueError
@@ -89,6 +100,11 @@ class Worker:
                 self.wake.set()
             self.sessions[route] = session
 
+    def schedule_now(self, route):
+        with self.lock:
+            self.next_run[route] = 0
+            self.wake.set()
+
     def sync(self, route):
         team = self.teams[route]
         with self.lock:
@@ -98,17 +114,28 @@ class Worker:
             org = org_id(db, route)
             if org is None:
                 raise SyncError("找不到配置的团队路径")
+            oauth = team.get("oauth")
+            if oauth:
+                revision = star_oauth.fingerprint(route, team, self.interval)
+                grant = star_oauth.approval(db, org, revision)
+                if not grant:
+                    return
             old = release_sfds.documents(db, org)
             state = release_sfds.summary(db, org)
 
         def check(db):
             if org_id(db, route) != org:
                 raise SyncError("团队路径发生变更，已取消本轮同步")
+            if oauth and grant != star_oauth.approval(db, org, revision):
+                raise SyncError("STAR 同步授权已变更，本轮已取消")
             if session and (session[3] != org or not valid_session(db, session, org)):
                 raise SyncError(star_sfds.LOGIN_ERROR)
 
         try:
-            if team.get("cookieFile"):
+            timeout = team.get("timeoutSeconds", 12)
+            if oauth:
+                token = star_oauth.Token(route, oauth, timeout)
+            elif team.get("cookieFile"):
                 cookie = read_secret(team["cookieFile"])
             elif session:
                 cookie = session[2]
@@ -118,10 +145,21 @@ class Worker:
             def request(path, body):
                 if self.stop.is_set():
                     raise SyncError("服务停止，本轮同步已取消")
-                if session:
+                if session or oauth:
                     with connect() as db:
                         check(db)
-                return star_sfds.post(path, body, cookie)
+                if oauth:
+                    access = token.get()
+                    with connect() as db:
+                        check(db)
+                    try:
+                        return star_sfds.post(path, body, bearer=access, timeout=timeout)
+                    except SyncError as exc:
+                        if str(exc) == star_sfds.LOGIN_ERROR:
+                            raise star_oauth.Reauthorize("STAR 拒绝 Bearer 令牌，任务已停用，请核对接口与读取范围") from None
+                        raise
+                options = {"timeout": timeout} if "timeoutSeconds" in team else {}
+                return star_sfds.post(path, body, cookie, **options)
 
             previous = state and state["stats"].get("endpoint")
             docs, stats = star_sfds.collect(team, old, request, previous)
@@ -139,6 +177,8 @@ class Worker:
                     if self.sessions.get(route) == session:
                         self.sessions.pop(route)
             with connect() as db:
+                if oauth and isinstance(exc, star_oauth.Reauthorize):
+                    db.execute("DELETE FROM sfds_approvals WHERE id=? AND org_id=?", (grant, org))
                 db.execute("""INSERT INTO rel_sfds_sync(org,last_attempt,error) VALUES(?,?,?)
                     ON CONFLICT(org) DO UPDATE SET last_attempt=excluded.last_attempt, error=excluded.error""",
                     (org, now_iso(), message))

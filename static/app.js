@@ -1,11 +1,12 @@
 import { createTeamMaps } from "./team-maps.js";
-import { createReleases } from "./releases.js?v=20261224-sfds";
+import { bindDelegation } from "./module-admin.js?v=20261227";
+import { createReleases } from "./releases.js?v=20261227-flow";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
 import { createMorningFollowup, matchesMorningFocus, newestMorningHistory } from "./morning-followup.js";
 import { meetingParticipants } from "./meeting-participants.js";
-import { createMeetingWorkspace } from "./meeting-workspace.js";
+import { createMeetingWorkspace } from "./meeting-workspace.js?v=20261227-modules";
 import { buildMinutesDocument } from "./meeting-minutes.js";
 import { createDashboardDetails } from "./dashboard-details.js";
 import { createRequestScheduler } from "./request-scheduler.js";
@@ -303,7 +304,7 @@ function organizationTreeMarkup(units, selected) {
           : '<span class="org-tree-branch-spacer" aria-hidden="true"></span>'}
         <button class="org-tree-select" type="button" data-org-path="${escapeHtml(unit.path)}" title="${escapeHtml(label)}" ${active ? 'aria-current="page"' : ""}>
           <span>${escapeHtml(unit.name)}</span>
-          ${active ? '<small aria-hidden="true">当前</small>' : unit.read_only ? '<small>只读</small>' : Number(unit.id) === Number(state.user?.org_unit_id) ? '<small>我的团队</small>' : ""}
+          ${active ? '<small aria-hidden="true">当前</small>' : unit.managed_modules?.length ? '<small>模块管理</small>' : unit.read_only ? '<small>只读</small>' : Number(unit.id) === Number(state.user?.org_unit_id) ? '<small>我的团队</small>' : ""}
         </button>
       </div>
       ${expanded ? renderNodes(childUnits, depth + 1) : ""}
@@ -329,7 +330,7 @@ function renderOrganizationSwitcher() {
     currentPath.textContent = selectedLabel;
     currentPath.title = selectedLabel;
   }
-  trigger.querySelector("small").textContent = selected?.read_only ? "当前团队 · 只读" : "当前团队";
+  trigger.querySelector("small").textContent = selected?.managed_modules?.length ? "当前团队 · 模块管理" : selected?.read_only ? "当前团队 · 只读" : "当前团队";
   trigger.title = selectedLabel ? `当前：${selectedLabel}` : "切换团队";
   trigger.disabled = units.length < 2;
   trigger.setAttribute("aria-expanded", String(state.organizationTreeOpen));
@@ -378,7 +379,16 @@ function isGuest() {
   return !state.user;
 }
 
+function delegated(key) {
+  return Boolean(state.user && !state.permissionPreview && state.organization?.selected?.managed_modules?.includes(key));
+}
+
+function meetingAdmin() {
+  return isAdminView() || delegated("meetings");
+}
+
 function canAccessPage(id) {
+  if (delegated(id)) return true;
   if (id === "team-maps") return !state.organization?.selected?.read_only && !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
   if (state.permissionPreview) return state.permissionPreview.modules.includes(id);
   if (isGuest()) return Array.isArray(state.permissions?.modules) && state.permissions.modules.includes(id);
@@ -394,6 +404,7 @@ function canManageLinks() {
 }
 
 function canOperate(moduleKey, action = "view") {
+  if (delegated(moduleKey)) return true;
   if (action !== "view" && state.organization?.selected?.read_only) return false;
   if (moduleKey === "team-maps") return canAccessPage(moduleKey) && Boolean(state.permissions?.operations?.[moduleKey]?.[action]);
   if (state.permissionPreview) return Boolean(state.permissionPreview.operations?.[moduleKey]?.[action]);
@@ -757,6 +768,11 @@ function applyAuthView() {
     $("#permissionPreviewSummary").textContent = `可查看 ${state.permissionPreview.modules.length} 个模块，服务端仍保持管理员身份`;
   }
   $$(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdminView()));
+  $("#openMeetingManagement")?.classList.toggle("hidden", !meetingAdmin());
+  if (!meetingAdmin()) $("#meetingManagementModal")?.close();
+  const grantAccess = isAdminView() && state.permissions?.canGrantModules;
+  $("#delegationPanel")?.classList.toggle("hidden", !grantAccess);
+  if (!grantAccess) $("#delegationDialog")?.close();
   $("#forumCreateButton")?.classList.toggle("hidden", guest || !canOperate("members", "create"));
   $("#momentCreateButton")?.classList.toggle("hidden", guest || !canOperate("moments", "create"));
   $$('[data-forum-create-open]').forEach((button) => button.classList.toggle("hidden", guest || !canOperate("members", "create")));
@@ -1518,7 +1534,7 @@ function meetingIsLocked(meeting) {
 
 const meetingWorkspace = createMeetingWorkspace({
   state, api, escapeHtml, toast, organizationPath: selectedOrganizationPath,
-  canOperate, isAdminView, meetingIsLocked, statusMeta: meetingStatusMeta,
+  canOperate, isAdminView:meetingAdmin, meetingIsLocked, statusMeta: meetingStatusMeta,
   normalizeStatus: normalizedMeetingStatus, renderAttendanceSummary: renderMeetingAttendanceSummary,
   renderAttendanceDashboard, renderCustomTopicForm, copyMinutes: copyMeetingMinutes,
   openMailDraft, mondayOf, refreshSelection: refreshMeetingWorkspace,
@@ -4011,7 +4027,7 @@ function openMeetingAttendanceModal(meetingId) {
   const meeting = state.meetings.find((entry) => Number(entry.id) === Number(meetingId));
   const modal = $("#meetingAttendanceModal");
   if (!meeting || !modal) return;
-  const editable = !state.organization?.selected?.read_only && Boolean(state.user) && state.user.role !== "guest" && !meeting.inherited && !meetingIsLocked(meeting);
+  const editable = (!state.organization?.selected?.read_only || delegated("meetings")) && Boolean(state.user) && state.user.role !== "guest" && !meeting.inherited && !meetingIsLocked(meeting);
   $("#meetingAttendanceSubtitle").textContent = `${meetingScheduleLabel(meeting)} · ${meeting.title}${editable ? " · 点击即保存" : " · 只读"}`;
   $("#meetingAttendanceSummary").innerHTML = renderMeetingAttendanceSummary(meeting);
   $("#meetingAttendanceList").innerHTML = editable ? renderAttendance(meeting) : renderAttendanceReadonly(meeting);
@@ -4596,7 +4612,7 @@ function renderMeetingFlow(meeting) {
   const currentIndex = entries.findIndex(([status]) => status === current);
   return `<div class="meeting-flow" aria-label="会议阶段">
     ${entries.map(([status, meta], index) => `
-      <button type="button" class="meeting-flow-step ${index < currentIndex ? "is-past" : ""} ${status === current ? "is-current" : ""}" data-meeting-status="${status}" data-meeting-id="${meeting.id}" ${!isAdminView() || meeting.inherited ? "disabled" : ""}>
+      <button type="button" class="meeting-flow-step ${index < currentIndex ? "is-past" : ""} ${status === current ? "is-current" : ""}" data-meeting-status="${status}" data-meeting-id="${meeting.id}" ${!meetingAdmin() || meeting.inherited ? "disabled" : ""}>
         <span>${index + 1}</span>
         <strong>${meta[0]}</strong>
         <small>${meta[1]}</small>
@@ -5127,6 +5143,12 @@ function openTeamMapsRelatedPage(id) {
   updatePageInLocation(state.currentPage, "push");
   refreshPageData(state.currentPage).catch(error => toast(error.message));
 }
+
+bindDelegation({
+  api, escapeHtml, currentTeam:()=>state.organization?.selected?.id,
+  canGrant:()=>isAdminView() && state.permissions?.canGrantModules,
+  invalidate:()=>requestScheduler.invalidate(), toast
+});
 
 const teamMaps = createTeamMaps({
   root: $("#team-maps"), grantsButton: $("#atlasGrantsBtn"), api, canOperate, toast, escapeHtml,

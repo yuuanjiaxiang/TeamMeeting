@@ -56,9 +56,10 @@ def protect_identities(conn, actor, ids):
     if is_root(conn, actor) or not ids:
         return
     marks = ",".join("?" for _ in ids)
-    if conn.execute(f"""SELECT 1 FROM (SELECT user_id FROM atlas_authority UNION SELECT user_id FROM atlas_grants)
+    if conn.execute(f"""SELECT 1 FROM (SELECT user_id FROM atlas_authority UNION SELECT user_id FROM atlas_grants
+                        UNION SELECT user_id FROM module_admins)
                         WHERE user_id IN ({marks}) LIMIT 1""", list(ids)).fetchone():
-        raise AppError(403, "只有根管理员可以管理根账号和地图白名单账号")
+        raise AppError(403, "只有根管理员可以管理根账号、地图白名单账号和模块管理员账号")
 
 
 def below(units, child, parent):
