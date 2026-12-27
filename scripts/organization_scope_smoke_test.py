@@ -254,7 +254,28 @@ def main():
                 "ess/mo",
             )
             ws_opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
-            request_json(ws_opener, base_url, "/api/login", "POST", {"username": "ws-user", "password": "ws123456"})
+            ws_login = request_json(ws_opener, base_url, "/api/login", "POST",
+                                    {"username": "ws-user", "password": "ws123456"}, org_path="ess")
+            ws_teams = {t["name"]: t for t in ws_login["organization"]["accessible"]}
+            assert {"WS", "RS", "MO", "WH", "ESS"} <= ws_teams.keys(), ws_teams.keys()
+            assert ws_login["organization"]["selected"]["name"] == "WS"
+            assert not ws_teams["WS"]["read_only"] and ws_teams["RS"]["read_only"]
+            assert "sso_groups" not in ws_teams["RS"]
+            for endpoint in ("/api/org-context", "/api/me"):
+                response = request_json(ws_opener, base_url, endpoint, org_path="ess/mo/rs")
+                active = response.get("organization", response)["selected"]
+                assert active["name"] == "RS" and active["read_only"]
+            rs_members = request_json(ws_opener, base_url, "/api/members", org_path="ess/mo/rs")["members"]
+            assert {m["name"] for m in rs_members} == {"RS成员"}
+            assert request_json(ws_opener, base_url, "/api/releases/calendar", org_path="ess/mo/rs")["team"] == "RS"
+            expect_http_status(ws_opener, base_url, "/api/morning-items", 403, "POST",
+                               {"title": "不能写入其他团队", "item_date": app.today_iso(), "status": "doing"}, "ess/mo/rs")
+            expect_http_status(ws_opener, base_url, "/api/team-posts", 403, "POST", {}, "ess/mo/rs")
+            expect_http_status(ws_opener, base_url, f"/api/members/{ws_user_id}", 403, "PATCH", {}, "ess/mo/rs")
+            expect_http_status(ws_opener, base_url, f"/api/meetings/{root_meeting_id}/attendance", 403,
+                               "POST", {}, "ess/mo/rs")
+            expect_http_status(ws_opener, base_url, "/api/users", 403, org_path="ess/mo/rs")
+            assert request_json(ws_opener, base_url, "/api/org-context", org_path="ess/invalid")["selected"]["name"] == "WS"
             ws_thanks = request_json(
                 ws_opener,
                 base_url,

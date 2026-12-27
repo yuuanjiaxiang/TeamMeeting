@@ -115,7 +115,7 @@ class RequestHandlerMixin:
         mime = mimetypes.guess_type(str(file_path))[0] or "application/octet-stream"
         serve_asset(self, file_path, mime)
 
-    def organization_context(self, conn, user=None, requested_path=None):
+    def organization_context(self, conn, user=None, requested_path=None, *, browse=True):
         units = organization_rows(conn)
         if not units:
             return {
@@ -161,6 +161,13 @@ class RequestHandlerMixin:
         else:
             accessible_ids = {user_unit["id"]}
 
+        # The original scope is also the outer boundary for mutations. Classified
+        # members may browse other active teams under the same root, one at a time.
+        native_ids = accessible_ids
+        if (browse and user and user.get("role") == "user" and user.get("org_unit_id") in by_id
+                and not user.get("classification_pending") and user.get("user_type") != GUEST_USER_TYPE_KEY):
+            accessible_ids = native_ids | descendants(ancestors(user_unit["id"])[-1])
+
         requested = (
             requested_path
             if requested_path is not None
@@ -178,13 +185,15 @@ class RequestHandlerMixin:
             visible_ids = descendants(selected["id"])
         else:
             visible_ids = {selected["id"]}
-        visible_ids &= accessible_ids
+        read_only = selected["id"] not in native_ids
+        visible_ids &= accessible_ids if read_only else native_ids
         ancestor_ids = ancestors(selected["id"])
         collaboration_root_id = ancestor_ids[-1] if ancestor_ids else selected["id"]
         collaboration_ids = descendants(collaboration_root_id)
-        accessible = [unit for unit in units if unit["id"] in accessible_ids]
+        accessible = [dict(unit, read_only=unit["id"] not in native_ids)
+                      for unit in units if unit["id"] in accessible_ids]
         return {
-            "selected": selected,
+            "selected": dict(selected, read_only=read_only),
             "accessible": accessible,
             "visible_ids": sorted(visible_ids),
             "ancestor_ids": ancestor_ids,
@@ -218,8 +227,9 @@ class RequestHandlerMixin:
         unit_ids = [
             unit["id"]
             for unit in context.get("accessible") or []
-            if str(unit.get("path") or "").strip("/").lower() == selected_path
-            or str(unit.get("path") or "").strip("/").lower().startswith(f"{selected_path}/")
+            if (context["selected"]["read_only"] or not unit["read_only"])
+            and (str(unit.get("path") or "").strip("/").lower() == selected_path
+                 or str(unit.get("path") or "").strip("/").lower().startswith(f"{selected_path}/"))
         ]
         if not unit_ids:
             return "1=0", []
@@ -348,15 +358,23 @@ class RequestHandlerMixin:
 
     def organization_context_payload(self, user):
         with connect() as conn:
+            # The guest landing page points at ESS. A local login from there
+            # should open the member's own team, while direct links still work.
             context = self.organization_context(conn, user)
+            if self.path.split("?", 1)[0] == "/api/login" and (context["selected"] or {}).get("read_only"):
+                context = self.organization_context(conn, user, requested_path="")
             worker = getattr(self.server, "sfds_worker", None)
             if worker and context["selected"] and self.path.split("?", 1)[0] in ("/api/me", "/api/org-context"):
                 worker.offer(conn, context["selected"], user, getattr(self, "current_session_id", None),
                              self.headers.get("Cookie"))
-        return {
-            "selected": context["selected"],
-            "accessible": context["accessible"],
-        }
+        def navigation(unit):
+            if not unit or not unit.get("read_only"):
+                return unit
+            return {k: unit[k] for k in ("id", "parent_id", "name", "slug", "depth", "path",
+                                        "label_path", "route", "read_only")}
+
+        return {"selected": navigation(context["selected"]),
+                "accessible": [navigation(u) for u in context["accessible"]]}
 
     def send_redirect(self, location, headers=None):
         self.send_response(302)
@@ -637,7 +655,16 @@ class RequestHandlerMixin:
         action = {"GET": "view", "POST": "create", "PATCH": "edit", "DELETE": "delete"}.get(method, "view")
         if method == "POST" and len(parts) == 4 and parts[:2] == ["api", "meetings"] and parts[3] == "attendance":
             action = "view"
-        self.require_module(user, self.module_for_path(path), action)
+        module = self.module_for_path(path)
+        self.require_module(user, module, action)
+        # Attendance uses the view permission but still writes. Check HTTP
+        # method, not the module action. Account and session settings are personal.
+        if method != "GET" and module and user and user.get("role") != "admin" and self.headers.get("X-Team-Org-Path"):
+            with connect() as conn:
+                selected = self.organization_context(conn, user)["selected"]
+                requested = self.headers["X-Team-Org-Path"].strip().strip("/").lower().removeprefix("org/")
+                if not selected or selected["read_only"] or selected["path"].lower() != requested:
+                    raise AppError(403, "当前团队为只读，请切回有操作权限的团队")
         if parts[:2] == ["api", "releases"]:
             return self.route_releases(user, method, parts[2:], query)
 

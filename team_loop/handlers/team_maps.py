@@ -76,7 +76,7 @@ class TeamMapsHandlerMixin:
             user = dict(row) if row else None
             if not session_access(conn,user)[1]:
                 raise AppError(403,"此账号未获得四张地图授权")
-            ctx = self.organization_context(conn,user)
+            ctx = self.organization_context(conn,user,browse=False)
             team = ctx["selected"]
             requested = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not team or requested and team["path"].lower()!=requested:

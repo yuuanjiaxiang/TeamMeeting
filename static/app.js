@@ -303,7 +303,7 @@ function organizationTreeMarkup(units, selected) {
           : '<span class="org-tree-branch-spacer" aria-hidden="true"></span>'}
         <button class="org-tree-select" type="button" data-org-path="${escapeHtml(unit.path)}" title="${escapeHtml(label)}" ${active ? 'aria-current="page"' : ""}>
           <span>${escapeHtml(unit.name)}</span>
-          ${active ? '<small aria-hidden="true">当前</small>' : ""}
+          ${active ? '<small aria-hidden="true">当前</small>' : unit.read_only ? '<small>只读</small>' : Number(unit.id) === Number(state.user?.org_unit_id) ? '<small>我的团队</small>' : ""}
         </button>
       </div>
       ${expanded ? renderNodes(childUnits, depth + 1) : ""}
@@ -329,6 +329,7 @@ function renderOrganizationSwitcher() {
     currentPath.textContent = selectedLabel;
     currentPath.title = selectedLabel;
   }
+  trigger.querySelector("small").textContent = selected?.read_only ? "当前团队 · 只读" : "当前团队";
   trigger.title = selectedLabel ? `当前：${selectedLabel}` : "切换团队";
   trigger.disabled = units.length < 2;
   trigger.setAttribute("aria-expanded", String(state.organizationTreeOpen));
@@ -338,7 +339,7 @@ function renderOrganizationSwitcher() {
   tree.innerHTML = organizationTreeMarkup(units, selected);
 }
 
-async function selectOrganizationPath(path) {
+async function selectOrganizationPath(path, push = true) {
   const unit = state.organization?.accessible?.find((item) => item.path === path);
   if (!unit) return;
   state.organizationTreeOpen = false;
@@ -349,7 +350,7 @@ async function selectOrganizationPath(path) {
   const url = new URL(window.location.href);
   url.pathname = unit.route;
   url.searchParams.set("view", state.currentPage);
-  window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  if (push) window.history.pushState({}, "", `${url.pathname}${url.search}${url.hash}`);
   state.organization.selected = unit;
   renderOrganizationSwitcher();
   state.thankUsers = [];
@@ -378,7 +379,7 @@ function isGuest() {
 }
 
 function canAccessPage(id) {
-  if (id === "team-maps") return !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
+  if (id === "team-maps") return !state.organization?.selected?.read_only && !isGuest() && !state.permissionPreview && Boolean(state.permissions?.operations?.[id]?.view);
   if (state.permissionPreview) return state.permissionPreview.modules.includes(id);
   if (isGuest()) return Array.isArray(state.permissions?.modules) && state.permissions.modules.includes(id);
   if (isAdminView()) return true;
@@ -393,6 +394,7 @@ function canManageLinks() {
 }
 
 function canOperate(moduleKey, action = "view") {
+  if (action !== "view" && state.organization?.selected?.read_only) return false;
   if (moduleKey === "team-maps") return canAccessPage(moduleKey) && Boolean(state.permissions?.operations?.[moduleKey]?.[action]);
   if (state.permissionPreview) return Boolean(state.permissionPreview.operations?.[moduleKey]?.[action]);
   if (isAdminAccount()) return true;
@@ -821,11 +823,11 @@ async function syncAuthState(force = false) {
   const now = Date.now();
   if (!force && now - lastAuthSyncAt < 15000) return;
   authSyncInFlight = true;
-  const generation = authGeneration;
+  const generation = authGeneration, teamPath = selectedOrganizationPath();
   lastAuthSyncAt = now;
   try {
     const data = await api("/api/me");
-    if (generation !== authGeneration) return;
+    if (generation !== authGeneration || teamPath !== selectedOrganizationPath()) return;
     if (state.user && !data.user) {
       await transitionToLoggedOut(true, true);
       toast("登录状态已结束，请重新登录");
@@ -2422,7 +2424,7 @@ function renderProcessTemplates() {
           </div>
           <p>${escapeHtml(template.description || "按顺序完成以下标准步骤。")}</p>
         </div>
-        ${template.can_manage ? `
+        ${template.can_manage && !state.organization?.selected?.read_only ? `
           <div class="process-card-menu">
             <button class="icon-button" type="button" data-process-template-edit="${template.id}" title="编辑模板" aria-label="编辑模板">✎</button>
             <button class="icon-button danger" type="button" data-process-template-delete="${template.id}" data-process-template-name="${escapeHtml(template.name)}" title="停用模板" aria-label="停用模板">×</button>
@@ -4009,7 +4011,7 @@ function openMeetingAttendanceModal(meetingId) {
   const meeting = state.meetings.find((entry) => Number(entry.id) === Number(meetingId));
   const modal = $("#meetingAttendanceModal");
   if (!meeting || !modal) return;
-  const editable = Boolean(state.user) && state.user.role !== "guest" && !meeting.inherited && !meetingIsLocked(meeting);
+  const editable = !state.organization?.selected?.read_only && Boolean(state.user) && state.user.role !== "guest" && !meeting.inherited && !meetingIsLocked(meeting);
   $("#meetingAttendanceSubtitle").textContent = `${meetingScheduleLabel(meeting)} · ${meeting.title}${editable ? " · 点击即保存" : " · 只读"}`;
   $("#meetingAttendanceSummary").innerHTML = renderMeetingAttendanceSummary(meeting);
   $("#meetingAttendanceList").innerHTML = editable ? renderAttendance(meeting) : renderAttendanceReadonly(meeting);
@@ -6237,6 +6239,14 @@ function bindEvents() {
     if (state.user && event.persisted) syncAuthState(true).catch(() => {});
   });
   window.addEventListener("popstate", () => {
+    const path = organizationPathFromLocation();
+    const unit = state.organization?.accessible?.find(item => item.path === path);
+    if (unit && unit.path !== selectedOrganizationPath()) {
+      const page = pageFromLocation();
+      if (page) switchPage(page, false);
+      selectOrganizationPath(path, false).catch((error) => toast(error.message));
+      return;
+    }
     switchPage(pageFromLocation() || state.currentPage, false);
     refreshAll().catch((error) => toast(error.message));
   });
