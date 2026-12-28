@@ -137,14 +137,16 @@ body:has(#releases.rl-full) { overflow:hidden; }
   background:white; border:1px solid var(--branch); border-radius:50%; font-size:12px;
   min-height:20px; min-width:20px; padding:0 3px;
 }
-#releases .rl-view .planned button.rl-flow-node { border-style:dashed; background:#fff7ea; color:#994b02; }
-#releases .rl-view .merged button.rl-flow-node { background:#e5f8f1; color:#006a51; }
-#releases .rl-view .open button.rl-flow-node { background:#f3f6fa; border-style:dashed; }
-#releases .rl-view button.rl-test-mark {
-  position:absolute; top:13px; width:10px; height:10px; min-height:0; padding:0; border:2px solid #326bce;
-  background:white; transform:translateX(-50%) rotate(45deg); border-radius:1px;
+#releases .rl-view .rl-flow-row button.rl-flow-label {
+  position:absolute; top:-16px; transform:translate(-50%,-50%); display:block;
+  width:max-content; min-height:18px; font-size:12px; line-height:16px; padding:1px 4px;
+  white-space:nowrap; border:none; border-radius:4px; background:transparent; color:#415675;
 }
-#releases .rl-fork-date { position:absolute; top:-21px; transform:translateX(-50%); white-space:nowrap; }
+#releases .rl-view .rl-flow-row button.rl-test-label { top:15px; color:#275fb4; }
+#releases .rl-view .rl-flow-row button.rl-merge-label { color:var(--branch); font-weight:600; }
+#releases .rl-view .rl-flow-row button.rl-flow-label:is(:hover,[aria-pressed="true"]) {
+  background:white; box-shadow:0 0 0 1px currentColor;
+}
 
 #releases .rl-tracks { position:absolute; inset:0; pointer-events:none; }
 #releases .rl-view button.rl-add-track {

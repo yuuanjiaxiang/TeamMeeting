@@ -7,7 +7,7 @@ const shortLabels = new Map([["特性数据结束","数据"],["需求冻结","�
 const pad = value => String(value).padStart(2,"0");
 const weekday = day => (new Date(day+"T00:00Z").getUTCDay()+6)%7;
 const tone = item => item.transfer ? "transfer" : "stage";
-const caption = item => [item.time, item.label, item.version, item.detail].filter(Boolean).join(" · ");
+const caption = item => [item.label, item.version, item.detail].filter(Boolean).join(" · ");
 
 export function releaseTabs(annual) {
   return `<div class="rl-tabs" role="group" aria-label="版本视图">
@@ -34,8 +34,7 @@ export function calendarDays(data) {
       add(plan,{...base, time:n.test_plan.slice(11), label:"主干预计转测",detail:planSource(data.trunks,n)});
     }
     if (actual) {
-      const detail = actual===plan && n.test_plan!==n.tested ? "原定 "+n.test_plan.slice(11) : "";
-      add(actual,{...base, time:n.tested.slice(11), label:"主干实际转测", detail});
+      add(actual,{...base, time:n.tested.slice(11), label:"主干实际转测"});
     }
   }
   for (const f of data.feature_plans) {
@@ -124,7 +123,6 @@ function dayEntry(item, rights, e) {
     : `${rights.edit ? `<button class="rl-link" data-edit-mark="${item.id}">编辑</button>` : ""}
        ${rights.remove ? `<button class="rl-link" data-delete-mark="${item.id}">删除</button>` : ""}`;
   return `<div class="rl-day-entry">
-    <time>${e(item.time || "全天")}</time>
     <div><b class="${tone(item)}">${e(item.label)}</b> ${e(item.version)}
       ${item.detail || item.note ? `<small>${e(item.detail || item.note)}</small>` : ""}</div>
     <div class="rl-wrap">${actions}</div></div>`;
@@ -140,7 +138,7 @@ function markForm(day, item, milestones, e) {
       <datalist id="rl-labels">${labels.map(l=>`<option value="${e(l)}"></option>`).join("")}</datalist>
       <label>版本号（选填）<input name="version" maxlength="160" placeholder="例如 V1.2-F01" value="${e(item?.version || "")}"></label></div>
     <div class="rl-wrap"><label>日期<input name="day" type="date" required min="1900-01-01" max="9999-12-31" value="${day}"></label>
-      <label>时间（留空为全天）<input name="time" type="time" value="${e(item?.time || "")}"></label></div>
+      <input name="time" type="hidden" value="${e(item?.time || "")}"></div>
     <label>备注（选填）<input name="note" maxlength="300" placeholder="补充交付范围、负责人等" value="${e(item?.note || "")}"></label>
     <footer class="rl-row"><small>手动标记只显示在日历中</small>
       <div class="rl-wrap"><button type="button" ${item ? `data-cal-day="${day}"` : "data-close"}>取消</button>

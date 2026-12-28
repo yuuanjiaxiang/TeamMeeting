@@ -105,6 +105,26 @@ class Worker:
             self.next_run[route] = 0
             self.wake.set()
 
+    def refresh(self, db, unit, *, enqueue=False):
+        """Share one queue with the timer. A second click joins a pending or running sync."""
+        route, org = unit["path"].lower(), unit["id"]
+        team = self.teams[route]
+        if team.get("oauth"):
+            revision = star_oauth.fingerprint(route, team, self.interval)
+            if not star_oauth.approval(db, org, revision):
+                return {"busy": False, "reason": "本团队的 STAR 同步尚未授权，请联系根管理员"}
+        with self.lock:
+            if team.get("cookieNames"):
+                session = self.sessions.get(route)
+                if not session or session[3] != org or not valid_session(db, session, org):
+                    return {"busy": False, "reason": "请用有版本维护权限的账号通过 SSO 登录，并检查共享 Cookie 配置"}
+            # run() claims the route with +inf before releasing the lock for network I/O.
+            busy = self.next_run.get(route) in (0, float("inf"))
+            if enqueue and not busy:
+                self.next_run[route] = 0
+                self.wake.set()
+            return {"busy": busy or enqueue}
+
     def sync(self, route):
         team = self.teams[route]
         with self.lock:

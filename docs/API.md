@@ -267,10 +267,12 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 
 以下接口以 `/api/releases/` 为前缀，使用本团队权限和 `X-Team-Org-Path`。读取结果含团队数据修订号 `serial`，PATCH 时带回，过期返回 409。
 
-[SFDS 后台同步](SFDS.md)按团队更新本地数据。GET sfds 返回 `items`（含 requirements 树、requirementsReady、versions）、`sync`（last_attempt、last_success、error、stats）及 `serial`。GET year 和 calendar 追加 `sfds` 同步摘要，GET trace 追加 `sfds` 数组，按目标或 feature 与可选 revision 返回对应特性。GET search 支持 SFDS 编号。所有查询复用版本查看权限。
+[SFDS 后台同步](SFDS.md)按团队更新本地数据。GET sfds 返回 `items`（含 requirements 树、requirementsReady、versions）、`sync`（last_attempt、last_success、error、stats）、`refresh`（busy 及可选的不可用原因 reason）及 `serial`。GET year 和 calendar 追加 `sfds` 同步摘要，GET trace 追加 `sfds` 数组，按目标或 feature 与可选 revision 返回对应特性。GET search 支持 SFDS 编号。所有查询复用版本查看权限。
 
 | 方法与路径 | 用途 |
 |---|---|
+| GET sfds?status=1 | 只返回当前团队的 sync、refresh 和 serial，供刷新期间查询进度 |
+| POST sfds | 请求体为 `{}`，需当前团队查看、新增和编辑权限。按服务端已有的团队配置排队同步，返回 `{"refresh":{"busy":true}}`。已有任务时复用该任务。未配置或未获授权时返回 409 |
 | GET trunks | 需新增和编辑权限。返回本团队 trunks、直属上级 parent、可继承主干 available（仅 code、name）和 serial。根团队 parent 为空 |
 | POST trunk | 需新增和编辑权限。带 serial、code、可选 name，新建本团队主干，返回 code 和 serial |
 | POST inherit | 需新增和编辑权限。带 serial、parent（直属上级 ID）、codes（要跟随的完整主干编码数组，空数组停止全部继承）。返回 codes、updated、serial，保留本地覆盖和关联 |
@@ -280,11 +282,11 @@ SSO 回调成功后跳转到账号当前所属组织，例如 `/org/ess/mo/ws?ss
 | DELETE milestone | JSON 请求体包含 id、serial。软删除本团队的手动标记。以上标记写操作各需对应的新增、编辑或删除权限，修订号过期返回 409 |
 | PATCH node | serial、id 整机节点 ID，可更新 version、status、pack_plan、packed、test_plan、tested；至少保留一个日期，已确认随包的节点不得清空 packed。返回 target、stamp、serial |
 | PATCH ticket | serial、id 工单 ID（不是关联 ID），可更新 number、title、progress，共用工单保留所有关联；来源内同类型编号冲突返回 409 |
-| POST fork | serial、origin 节点 ID、version、forked_at 实际拉出时间，可传 name、branch、subsystem；如填 time 特性转测、plan 计划合入、merged 实际合入，须有 target 节点 ID。可传 convert 空排期 ID 代替 version 和 time，另需删除权限 |
+| POST fork | serial、origin 节点 ID、version、forked_at 实际拉出时间，可传 name、branch、subsystem；如填 time 特性转测、plan 计划合入或 merged 实际合入，须有 trunk 目标分支或 target 节点 ID。可传 convert 空排期 ID 代替 version 和 time，另需删除权限 |
 | POST target | serial、id 特性 ID、revision 子系统节点编码、target 目标 ID，可附 time、plan、merged；不覆盖已有目标 |
 | PATCH origin | serial、id 特性 ID、可更新 name、branch、subsystem、origin 来源节点 ID、forked_at；实际拉出不得晚于任何已有实际合入时间 |
 | GET template?kind=details | 六工作表模板，特性表末列为实际拉出；通过 plan 预览及确认导入 |
-| GET calendar?from=2026-12-01&to=2027-01-15&trunk=B | 首尾日均计入，时段 1 到 168 天，trunk 可省略。返回主干列表 trunks、主干节点 nodes、特性排期 feature_plans、两类排期共同的前后最近日期 previous / next 和验证策略。两类版本各自按 stamp 筛选，特性可按来源或目标主干筛选；origin_stamp / target_stamp 为排期定位时间，不是实际拉出或合入时间 |
+| GET calendar?from=2026-12-01&to=2027-01-15&trunk=B | 首尾日均计入，时段 1 到 168 天，trunk 可省略。返回主干列表 trunks、主干节点 nodes、特性排期 feature_plans、两类排期共同的前后最近日期 previous / next 和验证策略。加 flow=1 返回 flows，按特性拉出、转测和实际或预计合入日期的跨度筛选。origin_stamp / target_stamp 仅作包定位。版本日期可用 YYYY-MM-DD，拉出与合入按自然日校验 |
 | GET calendar?year=2026 | 年度查询同样返回当前团队的分支列表 trunks，按两类版本各自的 stamp 所在年筛选 nodes 和 feature_plans。没有记录时返回空数组 |
 | GET branches?id=节点ID | 当前团队从该节点拉出或排期至该节点的特性。已排期的关联同时返回 route、revision、feature_test_plan。同一特性多个版本分行显示，日历的 branches 按特性去重 |
 | GET package?id=节点ID&scope=plan&sub=子系统&page=1 | plan / actual / missing，子系统和页码可选，每页 12 条，工单数按范围去重 |

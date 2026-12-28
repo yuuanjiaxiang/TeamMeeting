@@ -63,7 +63,8 @@ assert.equal(p(2).x,graph.dayX(today));
 assert.ok(p(2).lane.y < p(3).lane.y);
 assert.ok(graph.dayX("2026-12-31") > p(1).x && graph.dayX("2026-12-31") < p(2).x);
 assert.ok(graph.dayX("2027-01-02") > p(4).x);
-assert.equal(graph.width,1630);
+assert.ok(graph.width>1630);
+assert.ok(layout(data,period(today,120),1920).width>1920);
 
 const feature = {route:2, feature:5, target:2, trunk:"A", main_version:"V2", branch:"<feature>",
   version:'F-"1"', stamp:"2027-01-01 08:00"};
@@ -105,17 +106,17 @@ assert.match(featureHtml,/预计合入 A · V2/);
 assert.match(featureHtml,/→ A · V2<\/small>/);
 assert.doesNotMatch(featureHtml,/data-node="2"|<feature>|undefined|NaN/);
 
-// B is the source even when the delivery belongs to A. Same-day and earlier
-// feature transfers must also leave from the B node, never from the date axis.
+// Source B stays in the caption. With only a test date, no fork or return may be inferred.
 const fromB = {...feature,origin:3,origin_trunk:"B",origin_version:"V3",origin_stamp:data.nodes[2].stamp};
 for (const stamp of ["2026-12-26 09:00","2027-01-01 08:00","2027-01-04 09:00"]) {
   const branchData = withFeaturePlans({...data,feature_plans:[{...fromB,stamp},
     {...fromB,route:7,target:4,stamp:"2027-01-06 09:00"}]});
   const fork = layout(branchData,range,1300);
   const parent = fork.events.find(row=>row.n.id===3);
-  assert.equal(fork.lanes.get("f-2").y,parent.lane.y+56);
+  assert.equal(fork.lanes.get("f-2").y,parent.lane.y+60);
   const rendered = timeline(branchData,3,range,today,e,1300);
-  assert.ok(rendered.includes('<path class="rl-entry-path" d="M'+parent.x+' '+parent.lane.y+' C'));
+  assert.doesNotMatch(rendered,/rl-entry-path|rl-return|rl-span|rl-fork-mark|rl-merge-mark/);
+  assert.ok(rendered.includes('class="rl-test-mark" d="M'+fork.dayX(stamp.slice(0,10))+' '));
   assert.match(rendered,/拉出自 B · V3/);
   assert.match(rendered,/B · V3 → A · V2/);
   assert.equal(rendered.match(/class="rl-track"/g).length,2);
@@ -124,7 +125,7 @@ for (const stamp of ["2026-12-26 09:00","2027-01-01 08:00","2027-01-04 09:00"]) 
 }
 const clipped = withFeaturePlans(normalizeCalendar({...data,nodes:[],feature_plans:[fromB]},range,"B"));
 const outside = timeline(clipped,-2,range,today,e);
-assert.match(outside,/stroke-dasharray/);
+assert.match(outside,/转测 01\/01/);
 assert.match(outside,/拉出自 B · V3/);
 assert.doesNotMatch(outside,/data-node="3"|undefined|NaN/);
 
@@ -132,11 +133,29 @@ const intent = {...fromB,route:null,intent:8,main_version:null,target:null,plan:
 const show = n=>timeline(withFeaturePlans({...data,flows:[n]}),"i8",range,today,e);
 assert.match(show(intent),/rl-flow planned active/);
 assert.match(show(intent),/stroke-dasharray="6 5"/);
-assert.match(show(intent),/预计 01\/12 · 15 天/);
+assert.match(show(intent),/预计合入 01\/12/);
 assert.match(show(intent),/A · 版本待定/);
-assert.match(show({...intent,merged:"2027-01-10"}),/已合入 01\/10 · 13 天/);
+assert.match(show({...intent,merged:"2027-01-10"}),/已合入 01\/10/);
 assert.doesNotMatch(show({...intent,merged:"2027-01-10"}),/stroke-dasharray/);
 assert.match(show({...intent,trunk:null,plan:null,intent:null,rev_id:9}),/data-node="u9"/);
+
+const dated = {...intent,feature_test_plan:"2027-01-05 11:00",target:2,target_stamp:data.nodes[1].stamp};
+const fig = show(dated);
+assert.match(fig,/拉出 12\/28/);
+assert.match(fig,/转测 01\/05/);
+assert.doesNotMatch(fig,/\d\d:\d\d|rl-entry-path|rl-return/);
+for (const [kind,day] of [["fork","2026-12-28"],["merge","2027-01-12"]]) {
+  assert.ok(fig.includes(`class="rl-${kind}-mark" cx="${graph.dayX(day)}"`));
+}
+assert.ok(fig.includes(`class="rl-test-mark" d="M${graph.dayX("2027-01-05")} `));
+assert.match(show({...dated,plan:"2026-12-28",feature_test_plan:"2026-12-28"}),/拉出 12\/28 · 预计合入 12\/28/);
+assert.doesNotMatch(show({...dated,plan:null}),/rl-merge-mark/);
+const lateTransfer=show({...dated,feature_test_plan:"2027-01-20"});
+assert.ok(lateTransfer.includes(` H${graph.dayX("2027-01-12")}" stroke=`));
+assert.match(lateTransfer,/转测 01\/20/);
+const unknown=show({...dated,plan:null,feature_test_plan:null,forked_at:null});
+assert.doesNotMatch(unknown,/rl-span|rl-fork-mark|rl-test-mark|rl-merge-mark/);
+assert.match(unknown,/日期待定/);
 
 const trunks = ["行业版","主线","轻量版"].map(code=>({code,name:code}));
 const nodes = trunks.flatMap(({code},i)=>Array.from({length:22},(_,j)=>

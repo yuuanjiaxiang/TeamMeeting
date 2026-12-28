@@ -99,7 +99,7 @@
 #releases dialog:has(.rl-mark,.rl-day-list) { width:608px; }
 #releases .rl-day-list { max-height:25dvh; overflow:auto; }
 #releases .rl-day-entry {
-  display:grid; grid-template-columns:46px minmax(0,1fr) auto; align-items:center; gap:10px;
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:10px;
   border-top:1px solid #e3eaf4; padding:12px 0; font-size:13px;
 }
 #releases .rl-day-entry b { display:inline-block; background:var(--tint); color:var(--ink); padding:3px 6px; border-radius:5px; }

@@ -121,23 +121,29 @@ class ReleaseHandlerMixin:
             else:
                 raise AppError(400, "未知模板")
             return {"file": base64.b64encode(raw).decode("ascii")}
+        refreshing = method == "POST" and op == "sfds"
         importing = method == "POST" and op in {"preview", "apply", "preset"}
         editing = method == "PATCH" and (op in {"sr", "route", "strategy"} or op in CORRECTIONS)
         forking = method == "POST" and op in {"fork", "target"}
         marking = op == "milestone" and method in {"POST", "PATCH", "DELETE"}
         configuring = method == "POST" and op in {"trunk", "inherit"}
         changing = editing or forking or marking or configuring or (importing and op == "preset")
-        if not (method == "GET" and op in READS or importing or changing):
+        if not (method == "GET" and op in READS or importing or changing or refreshing):
             raise AppError(404, "没有该版本管理接口")
-        if importing or changing:
+        if importing or changing or refreshing:
             self.require_module(user, "releases", "view")
-            if importing or forking or configuring:
+            if importing or forking or configuring or refreshing:
                 self.require_module(user, "releases", "edit")
-            if not 0 < int(self.headers.get("Content-Length") or 0) <= 12 * 1024**2:
+            length = int(self.headers.get("Content-Length") or 0)
+            if refreshing and not 0 <= length <= 1024:
+                raise AppError(413, "刷新仅需提交空对象")
+            if not refreshing and not 0 < length <= 12 * 1024**2:
                 raise AppError(413, "请选择非空文件，超过 8 MB 请分批导入")
             body = read_json(self)
             if not isinstance(body, dict):
                 raise AppError(400, "请提交 JSON 对象")
+            if refreshing and body:
+                raise AppError(400, "刷新仅使用当前团队已有的 STAR 配置，请提交空对象")
             if op == "intent" and body.get("target") is not None:
                 self.require_module(user, "releases", "create")
             if forking and "convert" in body:
@@ -150,7 +156,7 @@ class ReleaseHandlerMixin:
 
         with connect() as db:
             ensure_release_schema(db)
-            db.execute("BEGIN IMMEDIATE" if changing or op == "apply" else "BEGIN")
+            db.execute("BEGIN IMMEDIATE" if changing or refreshing or op == "apply" else "BEGIN")
             unit = self.organization_context(db, user)["selected"]
             path = (self.headers.get("X-Team-Org-Path") or "").strip().strip("/").lower().removeprefix("org/")
             if not unit or path and path != unit["path"].lower():
@@ -158,11 +164,26 @@ class ReleaseHandlerMixin:
             org = unit["id"]
             version = db.execute("SELECT revision FROM rel_version WHERE org=?", (org,)).fetchone()
             serial = version[0] if version else 0
+            worker = getattr(self.server, "sfds_worker", None)
+            if op == "sfds":
+                if worker and unit["path"].lower() in worker.teams:
+                    if refreshing:
+                        worker.offer(db, unit, user, getattr(self, "current_session_id", None), self.headers.get("Cookie"))
+                    refresh = worker.refresh(db, unit, enqueue=refreshing)
+                else:
+                    refresh = {"busy": False, "reason": "当前团队未配置 STAR 同步，请联系管理员"}
+                if refreshing:
+                    if refresh.get("reason"):
+                        raise AppError(409, refresh["reason"])
+                    write_audit(db, user, "releases.sfds.refresh", "release", org, "手动刷新特性与需求", {})
+                    return {"refresh": refresh}
+                result = ({"sync": release_sfds.summary(db, org)} if options.get("status") == "1"
+                          else release_sfds.catalog(db, org, options))
+                return dict(result, refresh=refresh, serial=serial)
             if method == "GET":
                 result = READS[op](db, org, options)
                 if op in {"calendar", "year"}:
                     result["team"] = unit["name"]
-                    worker = getattr(self.server, "sfds_worker", None)
                     if worker:
                         worker.offer(db, unit, user, getattr(self, "current_session_id", None), self.headers.get("Cookie"))
                     result["sfds"] = release_sfds.summary(db, org)

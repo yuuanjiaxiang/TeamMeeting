@@ -1,3 +1,13 @@
+// Round-trip the original timestamp on edits that do not change the calendar day.
+export function dateAttrs(e, value) {
+  return `value="${e(value?.slice(0,10) || "")}" data-original="${e(value || "")}"`;
+}
+
+export function datePayload(input) {
+  const original=input.dataset?.original;
+  return original && input.value===original.slice(0,10) ? original : input.value;
+}
+
 // Both direct entry and the two-column worksheet describe a sequence of
 // packages, each followed by zero or more feature versions.
 function versionRow(feature, e, existing, selection) {
@@ -14,8 +24,8 @@ function versionRow(feature, e, existing, selection) {
       ${code ? `data-code="${e(code)}"` : ""}
       ${existing ? `readonly title="${e(code)}"` : ""}
       ${!feature && existing?.id ? `data-node-id="${existing.id}"` : ""}>
-    <input type="datetime-local" data-time aria-label="${type}转测时间" required
-      value="${e(time?.replace(" ","T") || "")}">
+    <input type="date" data-time aria-label="${type}转测日期" required
+      ${dateAttrs(e,time)}>
     ${existing && !selection ? "" : `<button type="button" aria-label="移除${type}行" title="移除${type}行" data-remove>×</button>`}
   </div>`;
 }
@@ -33,12 +43,12 @@ function branchLabel(branch) {
 }
 
 export function nodeForm(e, node) {
-  const time = (key, label) => `<label>${label}<input type="datetime-local" name="${key}"
-    value="${e(node[key]?.replace(" ","T") || "")}"></label>`;
+  const time = (key, label) => `<label>${label}<input type="date" name="${key}"
+    ${dateAttrs(e,node[key])}></label>`;
   return `<form class="rl-fork" data-op="node" data-id="${node.id}">
     <div class="rl-wrap">
       <label>版本号<input required name="version" maxlength="160" value="${e(node.version)}"></label>
-      <label>状态<input name="status" maxlength="160" placeholder="按实际出包、转测时间显示" value="${e(node.status || "")}"></label>
+      <label>状态<input name="status" maxlength="160" placeholder="按实际出包、转测日期显示" value="${e(node.status || "")}"></label>
     </div>
     <div class="rl-wrap">${time("pack_plan","计划出包")}${time("packed","实际出包")}</div>
     <div class="rl-wrap">${time("test_plan","计划转测")}${time("tested","实际转测")}</div>
@@ -46,9 +56,9 @@ export function nodeForm(e, node) {
       <button type="submit" class="rl-primary">保存版本</button></footer></form>`;
 }
 
-function localMinute() {
+function localDay() {
   const now=new Date();
-  return new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
+  return new Date(now-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
 }
 
 function targetFields(e, trunks, versions, required, concrete, current={}) {
@@ -74,16 +84,16 @@ export function changeDestination(input) {
 }
 
 export function mergeForm(e, n, trunks, versions, actual) {
-  const field=(key,label,value,required=false)=>`<label>${label}<input type="datetime-local" name="${key}"
-    value="${e(value?.replace(" ","T") || "")}" ${required?"required":""}></label>`;
+  const field=(key,label,value,required=false)=>`<label>${label}<input type="date" name="${key}"
+    ${dateAttrs(e,value)} ${required?"required":""}></label>`;
   const hidden=key=>n[key]?`<input type="hidden" name="${key}" value="1">`:"";
   return `<form class="rl-fork" data-op="${n.intent?"intent":"route"}" data-id="${n.intent || n.route}">
     ${n.intent?targetFields(e,trunks,versions,true,false,n):
       `<b>目标　${e(n.trunk)} · ${e(n.main_version)}</b>${hidden("planned")}${hidden("confirmed")}`}
-    <div class="rl-wrap">${field("plan","预计合入时间",n.plan)}
-    ${field("merged","实际合入时间",n.merged || (actual?localMinute():""),actual || n.confirmed)}</div>
-    ${field("feature_test_plan","特性预计转测时间",n.feature_test_plan)}
-    <small>填入实际合入时间后，橙色虚线会变为绿色实线。原计划保留，随包状态单独确认。</small>
+    <div class="rl-wrap">${field("plan","预计合入日期",n.plan)}
+    ${field("merged","实际合入日期",n.merged || (actual?localDay():""),actual || n.confirmed)}</div>
+    ${field("feature_test_plan","特性预计转测日期",n.feature_test_plan)}
+    <small>填入实际合入日期后，橙色虚线会变为绿色实线。原计划保留，随包状态单独确认。</small>
     <footer class="rl-row"><button type="button" data-close>取消</button>
       <button type="submit" class="rl-primary">${actual?"确认实际合入":"保存合入记录"}</button></footer></form>`;
 }
@@ -94,11 +104,11 @@ export function forkForm(e, current, versions, convert, detail=null, action="for
   const option = n => `<option value="${n.id}"${detail?.feature.origin===n.id && action==="origin"?" selected":""}>${e(n.trunk)} · ${e(n.version)}${n.code!==n.version ? " ("+e(n.code)+")" : ""}${n.test_plan ? "　"+e(n.test_plan.slice(0,10)) : ""}</option>`;
   const source = `<div class="rl-wrap"><label>拉出节点<select name="origin" required>
     ${current && !convert ? option(current) : '<option value="">选择来源版本</option>'+(convert?same:choices).map(option).join("")}
-    </select></label><label>实际拉出时间<input name="forked_at" type="datetime-local" ${action==="origin"?"":"required"}
-      value="${e(detail?.feature.forked_at?.replace(" ","T") || (action==="fork"?localMinute():""))}"></label></div>`;
+    </select></label><label>实际拉出日期<input name="forked_at" type="date" ${action==="origin"?"":"required"}
+      ${dateAttrs(e,detail?.feature.forked_at || (action==="fork"?localDay():""))}></label></div>`;
   const returns = targetFields(e,trunks,choices,convert || action==="target",convert)+`
-    <div class="rl-wrap"><label>预计合入时间<input name="plan" type="datetime-local"></label>
-      <label>实际合入时间（已合入时填）<input name="merged" type="datetime-local"></label></div>`;
+    <div class="rl-wrap"><label>预计合入日期<input name="plan" type="date"></label>
+      <label>实际合入日期（已合入时填）<input name="merged" type="date"></label></div>`;
   const footer = title=>`<footer class="rl-row"><button type="button" data-close>取消</button>
     <button type="submit" class="rl-primary">${title}</button></footer>`;
   if (action==="origin") return `<form class="rl-fork" data-op="origin" data-id="${detail.feature.id}">
@@ -110,21 +120,21 @@ export function forkForm(e, current, versions, convert, detail=null, action="for
     ${source}${footer("保存特性")}</form>`;
   if (action==="target") return `<form class="rl-fork" data-op="target" data-id="${detail.feature.id}">
     <div class="rl-wrap"><label>子系统节点<select name="revision">${detail.revisions.map(r=>`<option ${r===detail.pending?"selected":""}>${e(r)}</option>`).join("")}</select></label>
-      <label>特性预计转测时间<input name="time" type="datetime-local"></label></div>
+      <label>特性预计转测日期<input name="time" type="date"></label></div>
     ${returns}${footer("添加合入目标")}</form>`;
   return `<form class="rl-fork" data-op="fork"${convert ? ` data-convert="${current.id}"` : ""}>
     ${source}
     <div class="rl-wrap">
       <label>特性版本号<input name="version" maxlength="160" required pattern=".*\\S.*" placeholder="例如 B-F01"
         ${convert ? `value="${e(current.version)}" readonly` : ""}></label>
-      <label>特性预计转测时间<input type="datetime-local" name="time"
-        ${convert ? `value="${e(current.test_plan.replace(" ","T"))}" readonly` : ""}></label>
+      <label>特性预计转测日期<input type="date" name="time"
+        ${convert ? `${dateAttrs(e,current.test_plan)} readonly` : ""}></label>
     </div>
     <label>特性名称<input name="name" maxlength="160" placeholder="可选，默认与版本号一致"></label>
     <div class="rl-wrap"><label>子系统<input name="subsystem" maxlength="160" placeholder="例如 日志服务"></label>
       <label>分支名<input name="branch" maxlength="160" placeholder="例如 feature/log-sync"></label></div>
     ${returns}
-    ${convert ? `<p>确认后，${e(current.trunk)} · ${e(current.version)} 将移出主干，保留为特性分支，转测时间不变。</p>` : ""}
+    ${convert ? `<p>确认后，${e(current.trunk)} · ${e(current.version)} 将移出主干，保留为特性分支，转测日期不变。</p>` : ""}
     ${footer(convert ? "确认转为特性" : "确认拉出")}
   </form>`;
 }
@@ -149,9 +159,9 @@ export function presetForm(e, trunk, existing, features, catalog) {
       </details></div>
       <button type="button" data-add-main ${chosen ? "" : "disabled"}>＋ 新建主干版本</button>
     </div>` : ""}
-    <div class="rl-entry rl-head"><span>${existing ? e(branch ? branchLabel(branch) : trunk) : "主干 / 特性"}</span><span>版本号</span><span>预计转测时间</span></div>
+    <div class="rl-entry rl-head"><span>${existing ? e(branch ? branchLabel(branch) : trunk) : "主干 / 特性"}</span><span>版本号</span><span>预计转测日期</span></div>
     <div class="rl-groups">${picker ? "" : group(e,existing,features,
-      !existing && catalog?.day ? {time:catalog.day+"T09:00"} : null)}</div>
+      !existing && catalog?.day ? {time:catalog.day} : null)}</div>
     <div class="rl-row">
       ${existing ? "<small>已有关联将保留</small>" : picker
         ? `<small class="rl-selection" aria-live="polite"></small>`
@@ -177,7 +187,7 @@ export function bindPicker(form, e, catalog) {
   const versions = new Map(catalog.versions.map(n=>[String(n.id),n]));
   const selection = () => ({
     trunk: trunk.value, label: branchLabel(catalog.trunks.find(t=>t.code===trunk.value)),
-    time: day ? day+"T09:00" : ""
+    time: day || ""
   });
 
   function update() {
@@ -196,7 +206,7 @@ export function bindPicker(form, e, catalog) {
     const selected = new Set([...groups.querySelectorAll("[data-node-id]")].map(n=>n.dataset.nodeId));
     list.innerHTML = catalog.versions.filter(n=>n.trunk===trunk.value).map(n=>
       `<label><input type="checkbox" value="${n.id}" ${selected.has(String(n.id))?"checked":""}>
-        <b>${e(n.version)}</b><small>${e(n.code)}</small><time>${e(n.test_plan || "待排期")}</time></label>`
+        <b>${e(n.version)}</b><small>${e(n.code)}</small><time>${e(n.test_plan?.slice(0,10) || "待排期")}</time></label>`
     ).join("") + '<small class="rl-no-match">暂无匹配版本</small>';
     update();
   }
@@ -261,7 +271,7 @@ export function bindPicker(form, e, catalog) {
 export function changeRows(button, e) {
   const parent = button.closest(".rl-group");
   const day = button.form.dataset.day;
-  const selection = day ? {time:day+"T09:00"} : null;
+  const selection = day ? {time:day} : null;
   if (button.hasAttribute("data-remove")) {
     const row = button.closest(".rl-entry");
     (row.dataset.level === "main" ? parent : row).remove();
@@ -281,7 +291,7 @@ export function presetRows(form, trunk) {
     const input = row.querySelector("[data-version]");
     const code = input.dataset.code || (!feature && trunk);
     const version = input.value.trim();
-    const result = {feature, version:code ? code+" / "+version : version, time:row.querySelector("[data-time]").value};
+    const result = {feature, version:code ? code+" / "+version : version, time:datePayload(row.querySelector("[data-time]"))};
     if (input.dataset.nodeId) result.node_id = Number(input.dataset.nodeId);
     return result;
   });
@@ -299,10 +309,10 @@ export function importPanel(kind) {
     : `<p>主干顶格写。特性用 Excel「增加缩进」，或在版本号前加空格。</p>
     <div class="rl-sample"><table>
       <thead><tr><th>版本号</th><th>转测时间</th></tr></thead>
-      <tbody><tr><td>V1.1</td><td>2027-01-15 09:00</td></tr>
-      <tr><td class="rl-indent">V1.1-F01</td><td>2027-01-10 14:00</td></tr>
-      <tr><td class="rl-indent">V1.1-F02</td><td>2027-01-12 10:00</td></tr>
-      <tr><td>V1.2</td><td>2027-01-29 09:00</td></tr></tbody>
+      <tbody><tr><td>V1.1</td><td>2027-01-15</td></tr>
+      <tr><td class="rl-indent">V1.1-F01</td><td>2027-01-10</td></tr>
+      <tr><td class="rl-indent">V1.1-F02</td><td>2027-01-12</td></tr>
+      <tr><td>V1.2</td><td>2027-01-29</td></tr></tbody>
     </table></div>
     <small>每个特性归到上方最近的主干。旧版三列、四列和六表明细仍可导入。</small>`;
   return `${help}

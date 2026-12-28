@@ -101,7 +101,7 @@ export function layout(data,range,width) {
   }
   for (const t of trunks) {
     row(t,64);
-    for (const n of children.get(t.code) || []) row({code:n.lane,feature:true,n,color:t.color},48);
+    for (const n of children.get(t.code) || []) row({code:n.lane,feature:true,n,color:t.color},56);
   }
   const days = [], builds = new Map();
   for (const [day, byLane] of buckets) {
@@ -123,7 +123,7 @@ export function layout(data,range,width) {
     }
     return result;
   }
-  const minScale = 7;
+  const minScale = 22;
   let lo = minScale, hi = Math.max(lo,(width-left-right)/Math.max(span,1));
   for (let i=0;i<10 && hi-lo>.01;i++) {
     const mid = (lo+hi)/2;
@@ -176,7 +176,7 @@ function ruler(g,now) {
 
 function version({n,x,lane},selected,e) {
   const when = n.test_plan ? "预计转测" : n.tested ? "实际转测" : n.packed ? "实际出包" : "计划出包";
-  const hint = `${n.trunk} · ${n.version} · ${when} ${n.stamp} · 随包 ${n.actual||0} / 计划 ${n.planned||0}`;
+  const hint = `${n.trunk} · ${n.version} · ${when} ${n.stamp.slice(0,10)} · 随包 ${n.actual||0} / 计划 ${n.planned||0}`;
   return `<div class="rl-leaf" style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
     <button class="rl-node" data-node="${n.id}" aria-pressed="${n.id===selected}" title="${e(hint)}" aria-label="${e(hint)}">
       <b>${e(n.version)}</b><small>${shortDate(n.stamp)}</small></button>
@@ -187,8 +187,8 @@ function version({n,x,lane},selected,e) {
 const mode = n => n.merged ? "merged" : n.trunk ? "planned" : "open";
 const grade = n => n.merged ? "已合入" : n.trunk ? "预计合入" : "待安排";
 const origin = n => n.origin_version ? n.origin_trunk+" · "+n.origin_version : "来源待定";
-const hint = n => [n.name,n.branch,n.version,"拉出自 "+origin(n),n.forked_at,
-  n.test_plan && "预计转测 "+n.test_plan,grade(n)+" "+destination(n),n.merged || n.plan].filter(Boolean).join("  /  ");
+const hint = n => [n.name,n.branch,n.version,"拉出自 "+origin(n),n.forked_at?.slice(0,10) || "拉出日期待定",
+  "预计转测 "+(n.test_plan?.slice(0,10) || "待定"),grade(n)+" "+destination(n),(n.merged || n.plan)?.slice(0,10) || "日期待定"].filter(Boolean).join("  /  ");
 
 function badge(t,e) {
   const style=`top:${t.y}px;--branch:${t.color};height:${t.height}px`;
@@ -199,47 +199,53 @@ function badge(t,e) {
     <b>${e(n.name || n.branch || n.version)}</b><small>${e(origin(n))} → ${e(destination(n))}</small></button>`;
 }
 
-// Each target gets an independent return line. A source version and a merge
-// time are separate events: don't move either one to a package's transfer date.
-function flowRow(event,g,versions,selected,e) {
-  const {n,lane}=event, {y}=lane, {range,dayX,names,width}=g;
-  const from=versions.get(n.origin), to=versions.get(n.target);
-  const source=g.lanes.get(n.origin_trunk), dest=g.lanes.get(n.trunk);
-  const dateX=stamp=>stamp ? dayX(stamp.slice(0,10)) : null;
-  const visible=stamp=>stamp && stamp.slice(0,10)>=range.from && stamp.slice(0,10)<=range.to;
-  const end=n.merged || n.plan, start=n.forked_at, test=n.test_plan;
-  const a=dateX(start) ?? from?.x ?? dateX(n.origin_stamp) ?? names+6;
-  const z=dateX(end) ?? to?.x ?? dateX(n.target_stamp) ?? width-12;
-  const left=Math.min(a,z),right=Math.max(a,z);
+// The source and destination packages identify the branches, never the event dates.
+// Keep the marks at their true positions even when their labels must share a line.
+function flowRow({n,lane},g,selected,e) {
+  const {y}=lane, {range,dayX,names,width}=g;
   const active=n.id===selected, state=mode(n);
   const color=n.merged ? "#008466" : n.trunk ? "#bf650b" : "#758399";
-  const line=`stroke="${color}"${n.merged ? "" : ' stroke-dasharray="6 5"'}`;
-  const paths=[];
-  if (source && from && from.lane.code===n.origin_trunk && (!start || visible(start))) {
-    const sx=from.x,sy=source.y;
-    const turn=sx+(a<sx?-1:1)*Math.min(52,Math.abs(a-sx)*.68);
-    paths.push(`<path class="rl-entry-path" d="M${sx} ${sy} C${turn} ${sy} ${turn} ${y} ${a} ${y}" stroke="${source.color}"/>`);
+  const start=n.forked_at, test=n.test_plan, end=n.merged || n.plan;
+  const events=[];
+  function add(kind,date,text) {
+    if (!date) return;
+    const day=date.slice(0,10);
+    events.push({kind, x:dayX(day), visible:day>=range.from && day<=range.to, text:text+" "+shortDate(day)});
   }
-  paths.push(`<path class="rl-span" d="M${a} ${y} H${z}" ${line}/>`);
-  if (dest && (visible(end) || (!end && to))) {
-    const direction=dest.y<y ? -1 : 1;
-    const tx=to?.x ?? z, ty=dest.y-direction*(to?17:4);
-    const turn=tx+(z<tx?-1:1)*Math.min(51,Math.abs(tx-z)*.68);
-    paths.push(`<path class="rl-return" d="M${z} ${y} C${turn} ${y} ${turn} ${ty-direction*22} ${tx} ${ty}" ${line}/>
-      <path d="M${tx-4} ${ty-direction*7} L${tx} ${ty} L${tx+4} ${ty-direction*7}" stroke="${color}"/>`);
+  add("fork",start,"拉出");
+  add("test",test,"转测");
+  add("merge",end,grade(n));
+  const paths=[], labels=[];
+  if (events.length>1) {
+    // A later transfer is still visible, but it cannot move the merge endpoint.
+    const span=start && end ? events.filter(t=>t.kind!=="test") : events;
+    const xs=span.map(event=>event.x);
+    paths.push(`<path class="rl-span" d="M${Math.min(...xs)} ${y} H${Math.max(...xs)}" stroke="${color}"${n.merged ? "" : ' stroke-dasharray="6 5"'}/>`);
   }
-  const mark=(x,fill,stroke)=>`<circle cx="${x}" cy="${y}" r="4.5" fill="${fill}" stroke="${stroke}"/>`;
-  if (visible(start)) paths.push(mark(a,"white",lane.color));
-  if (visible(end)) paths.push(mark(z,n.merged ? color : "white",color));
-  const center=Math.max(names+90,Math.min(width-90,(left+right)/2));
-  const duration=start && end ? distance(start.slice(0,10),end.slice(0,10)) : 0;
-  const text=n.trunk ? `${n.merged?"已合入":"预计"} ${end ? shortDate(end) : "日期待定"}${duration>0?" · "+duration+" 天":""}` : "待安排合入";
+  for (const event of events.filter(t=>t.visible)) {
+    const {kind,x}=event;
+    if (kind==="test") {
+      paths.push(`<path class="rl-test-mark" d="M${x} ${y-6} l6 6 -6 6 -6 -6 Z" stroke="#326bce" fill="white"/>`);
+    } else {
+      const fork=kind==="fork";
+      paths.push(`<circle class="rl-${kind}-mark" cx="${x}" cy="${y}" r="${fork?4:5}" stroke="${fork?lane.color:color}" fill="${!fork && n.merged?color:"white"}"/>`);
+    }
+    if (kind==="merge" && labels[0]?.kind==="fork" && Math.abs(x-labels[0].x)<100) {
+      const first=labels.shift();
+      labels.push({...event,x:(x+first.x)/2,text:first.text+" · "+event.text});
+    } else labels.push(event);
+  }
+  if (!labels.length) labels.push({kind:"pending",x:g.dayX(shiftDay(range.from,Math.floor(distance(range.from,range.to)/2))),
+    text:events.length ? "跨时段" : "日期待定"});
   const svg=`<g data-line="${n.id}" class="rl-flow ${state}${active?" active":""}">${paths.join("")}</g>`;
   const control=`<div class="rl-flow-row ${state}" style="top:${y}px;--branch:${color}">
-    <button class="rl-node rl-flow-node" data-node="${n.id}" aria-pressed="${active}" title="${e(hint(n))}" aria-label="${e(hint(n))}"
-      style="left:${center}px">${e(text)}</button>
-    ${visible(start) && a<center-112 ? `<small class="rl-fork-date" style="left:${a}px">${shortDate(start)} 拉出</small>`:""}
-    ${visible(test) ? `<button class="rl-test-mark" data-select-flow="${n.id}" style="left:${dateX(test)}px" title="预计转测 ${e(test)}" aria-label="${e(n.version)} 转测 ${e(test)}"></button>`:""}
+    ${labels.map(({kind,x,text},i)=>{
+      const primary=i===labels.length-1;
+      const attrs=primary ? `data-node="${n.id}" aria-pressed="${active}" aria-label="${e(hint(n))}"` : `data-select-flow="${n.id}"`;
+      const margin=text.includes(" · ")?104:55;
+      return `<button class="rl-flow-label rl-${kind}-label${primary?" rl-node":""}" ${attrs} title="${e(hint(n))}"
+        style="left:${Math.max(names+margin,Math.min(width-margin,x))}px">${e(text)}</button>`;
+    }).join("")}
   </div>`;
   return {svg,control};
 }
@@ -252,8 +258,7 @@ export function timeline(data,selected,range,now,e,width=1200,writable=false) {
   }
   const g=layout(data,range,width);
   const main=g.events.filter(t=>!t.n.flow);
-  const versions=new Map(main.map(t=>[t.n.id,t]));
-  const flows=g.events.filter(t=>t.n.flow).map(t=>flowRow(t,g,versions,selected,e));
+  const flows=g.events.filter(t=>t.n.flow).map(t=>flowRow(t,g,selected,e));
   const lines=g.rows.map(t=>`<div class="${t.feature?"rl-row-bg":"rl-rail-bg"}" style="top:${t.y}px;height:${t.height}px;--branch:${t.color}"
     ${t.feature ? `data-band="${t.n.id}"`:""}>${t.feature?"":'<div class="rl-track"></div>'}</div>`).join("");
   return `<div class="rl-canvas" data-scale="${g.scale}" style="width:${g.width}px;height:${g.height}px;--names:${g.names}px">

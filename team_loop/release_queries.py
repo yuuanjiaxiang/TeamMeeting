@@ -34,10 +34,8 @@ def branch_flows(db, params, result):
         WHERE v.org=:org AND (:filter='' OR o.trunk=:filter OR d.trunk=:filter)
     )"""
     window = """SELECT * FROM flows WHERE stamp IS NOT NULL AND
-        min(stamp,ifnull(forked_at,stamp),ifnull(feature_test_plan,stamp),
-            coalesce(merged,plan,target_stamp,stamp))<=:end AND
-        max(stamp,ifnull(forked_at,stamp),ifnull(feature_test_plan,stamp),
-            coalesce(merged,plan,target_stamp,stamp))>=:start
+        min(stamp,ifnull(forked_at,stamp),ifnull(feature_test_plan,stamp))<=:end AND
+        max(stamp,ifnull(forked_at,stamp),ifnull(feature_test_plan,stamp))>=:start
         ORDER BY origin_trunk, forked_at, feature, version, stamp, trunk, route"""
     args = dict(params, filter=params.get("trunk", ""))
     result["flows"] = rows_to_list(db.execute(sql + window, args))

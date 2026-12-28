@@ -6,16 +6,16 @@ from .release_excel import PLAN, TICKETS, TRUNKS, NODES, FEATURES, ROUTES, SRS, 
 
 def plan_example():
     today = date.today()
-    def stamp(offset, hour):
-        return f"{today + timedelta(days=offset)} {hour}:00"
+    def stamp(offset):
+        return (today + timedelta(days=offset)).isoformat()
 
     return {PLAN: [
-        ["V1.0", stamp(-14, "09")],
-        ["  V1.0-F01", stamp(-18, "10")],
-        ["V1.1", stamp(7, "09")],
-        ["  V1.1-F01", stamp(-2, "14")],
-        ["  V1.1-F02", stamp(3, "10")],
-        ["V1.2", stamp(28, "09")],
+        ["V1.0", stamp(-14)],
+        ["  V1.0-F01", stamp(-18)],
+        ["V1.1", stamp(7)],
+        ["  V1.1-F01", stamp(-2)],
+        ["  V1.1-F02", stamp(3)],
+        ["V1.2", stamp(28)],
     ]}
 
 

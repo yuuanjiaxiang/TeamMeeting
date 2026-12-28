@@ -63,6 +63,9 @@ def oauth_scenario(folder, app, httpd, admin, base, route, org):
             require_error(lambda:settings(**patch_values), ValueError)
         httpd.sfds_worker = worker = timer.Worker(*settings())
         url = base+"/api/module-admins"
+        admin.addheaders = [("X-Team-Org-Path", route)]
+        refresh_url = base+"/api/releases/sfds"
+        request_json(admin, refresh_url, "POST", {}, 409)
         listing = request_json(admin, url)
         assert "credential" not in json.dumps(listing) and "fixture" not in json.dumps(listing)
         task, = listing["integrations"]
@@ -76,6 +79,7 @@ def oauth_scenario(folder, app, httpd, admin, base, route, org):
             assert not auth.called and not star.called
             request_json(admin, url+"/star", "POST", grant)
             assert worker.wake.is_set()
+            assert request_json(admin, refresh_url, "POST", {})["refresh"]["busy"]
             oauth = auth.return_value
             reply = oauth.getresponse.return_value
             reply.status = 200
@@ -103,6 +107,7 @@ def oauth_scenario(folder, app, httpd, admin, base, route, org):
             assert oauth.request.call_count == 1
             request_json(admin, url+"/star", "POST", grant)
             worker.teams[route]["pbiId"] = "2800"
+            request_json(admin, refresh_url, "POST", {}, 409)
             worker.sync(route)
             assert oauth.request.call_count == 1
             worker.teams[route]["pbiId"] = "2799"
@@ -196,6 +201,7 @@ def exercise(folder, app, httpd):
     httpd.sfds_worker = worker
     request_json(admin, base+"/api/me")
     assert not worker.sessions
+    request_json(admin, base+"/api/releases/sfds", "POST", {}, 409)
     jar = next(h.cookiejar for h in admin.handlers if isinstance(h, HTTPCookieProcessor))
     session_cookie = next(c for c in jar if c.name == "weekly_session")
     for name, value in [("OTHER", "unrelated"), ("SSO_TEST", "fake")]:
@@ -306,6 +312,60 @@ def exercise(folder, app, httpd):
         require_error(lambda: scheduled.sync(route), client.SyncError)
         failed = get("sfds")
         assert "never-log" not in json.dumps(failed) and failed["sync"]["error"] and len(failed["items"]) == 5
+
+    # Exercise the same live queue as the timer, using only disposable service responses.
+    refresh_url = base+"/api/releases/sfds"
+    httpd.sfds_worker = scheduled
+    admin.addheaders = [("X-Team-Org-Path", "ess/mo/ws")]
+    request_json(admin, refresh_url, "POST", {}, 409)
+    admin.addheaders = [("X-Team-Org-Path", route)]
+    request_json(admin, refresh_url, "POST", {"subSystem": "WS"}, 400)
+    assert not scheduled.next_run
+    scheduled.next_run[route] = time.monotonic()+1800
+    started, finish = threading.Event(), threading.Event()
+    data[0]["process"]["name"] = "测试"
+    by_number["S11"] = [sr("SR88", [ar("AR88")]), sr("SR2")]
+    calls.clear()
+
+    def held(endpoint, body, cookie):
+        started.set()
+        assert finish.wait(5)
+        return mock(endpoint, body, cookie)
+
+    def wait_for_sync():
+        deadline = time.monotonic() + 5
+        while get("sfds?status=1")["refresh"]["busy"]:
+            assert time.monotonic() < deadline
+            time.sleep(.03)
+
+    scheduled.thread.start()
+    try:
+        with patch.object(client, "post", side_effect=held):
+            assert request_json(admin, refresh_url, "POST", {})["refresh"]["busy"]
+            assert started.wait(3)
+            status = get("sfds?status=1")
+            assert "items" not in status and status["refresh"]["busy"]
+            assert request_json(admin, refresh_url, "POST", {})["refresh"]["busy"]
+            finish.set()
+            wait_for_sync()
+            snapshot = get("sfds")
+            assert calls == ["S11"] and not snapshot["sync"]["error"]
+            doc = next(d for d in snapshot["items"] if d["sfdsNo"]=="S11")
+            assert doc["requirements"][0]["children"][0]["businessNo"]=="AR88"
+            assert len(get("search?q=SR88")["matches"])==2
+        with patch.object(client, "post", side_effect=OSError("private")):
+            request_json(admin, refresh_url, "POST", {})
+            wait_for_sync()
+            failed = get("sfds")
+            assert failed["sync"]["error"] and "private" not in str(failed)
+            assert failed["items"] == snapshot["items"] and failed["serial"] == snapshot["serial"]
+        with app.connect() as db:
+            assert db.execute("SELECT 1 FROM audit_logs WHERE action='releases.sfds.refresh'").fetchone()
+    finally:
+        finish.set()
+        scheduled.close()
+        del httpd.sfds_worker
+    print("PASS team-scoped refresh, coalescing, SR/AR changes, worker errors and audit trail")
 
     with app.connect() as db:
         user = dict(db.execute("SELECT * FROM users WHERE username='admin'").fetchone())

@@ -75,9 +75,9 @@ def update_ticket(db, org, body):
 
 
 def check_times(forked, plan, merged):
-    if forked and merged and merged < forked:
+    if forked and merged and merged[:10] < forked[:10]:
         raise AppError(400, "实际合入不能早于特性拉出时间")
-    if forked and plan and not merged and plan < forked:
+    if forked and plan and not merged and plan[:10] < forked[:10]:
         raise AppError(400, "预计合入不能早于特性拉出时间")
 
 
@@ -148,9 +148,9 @@ def update_origin(db, org, body):
     node = selected(db, org, "node", body.get("origin", feature["origin"]))
     forked = date_value(body.get("forked_at", feature["forked_at"]), "实际拉出")
     if forked and db.execute("""SELECT 1 FROM rel_revision v JOIN rel_route r
-            ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<?3
+            ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<substr(?3,1,10)
             UNION ALL SELECT 1 FROM rel_revision v JOIN rel_intent i ON i.revision=v.id AND i.org=v.org
-            WHERE v.org=?1 AND v.feature=?2 AND i.merged<?3 LIMIT 1""",
+            WHERE v.org=?1 AND v.feature=?2 AND i.merged<substr(?3,1,10) LIMIT 1""",
             (org, feature["id"], forked)).fetchone():
         raise AppError(400, "实际拉出不能晚于已有的实际合入时间")
     labels = [text_value(body, k, feature, label) for k, label in (

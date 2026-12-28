@@ -72,6 +72,7 @@ def exercise(base, app):
     template = call("template?sample=1")
     downloaded = read_workbook(base64.b64decode(template["file"]))
     assert list(downloaded) == [PLAN]
+    assert all(len(row["转测时间"]) == 10 for _, row in downloaded[PLAN])
     assert list(downloaded[PLAN][0][1]) == ["版本号", "转测时间"]
     assert [row["版本号"].startswith(" ") for _, row in downloaded[PLAN]] == [False, True, False, True, True, False]
     assert not call("preview", template)["invalid"]
@@ -79,6 +80,9 @@ def exercise(base, app):
     assert read_workbook(base64.b64decode(call("template?kind=tickets")["file"])) == {TICKETS: []}
     assert list(read_workbook(base64.b64decode(tickets["file"]))) == [TICKETS]
     call("template?kind=tickets", expected=403, who=reader)
+    call("sfds", {}, 403, reader, "POST")
+    call("sfds", {}, 409, admin, "POST")
+    assert "reason" in call("sfds", who=reader)["refresh"]
     call("preview", dict(tickets, kind="plan"), 400)
     call("preview", dict(template, kind="tickets"), 400)
     assert call("preview", tickets)["invalid"] == 3
@@ -625,6 +629,11 @@ def exercise(base, app):
     bound = call("intent", dict(id=second["intent"], serial=second["serial"], target=target["id"]))
     assert bound["route"] and bound["target"] == target["id"]
     assert call(f"trace?id={bound['route']}")["targets"][0]["plan"] == ids["plan"]
+    # A legacy clock on the fork must not reject a date-only same-day merge.
+    same = configure("fork", **dict(ids, version=code+"3", plan="2044-04-16", target=target["id"]))
+    call("route", dict(id=same["route"], serial=same["serial"], merged="2044-04-16", planned=True, confirmed=False))
+    only_package = call("calendar?from=2044-05-03&to=2044-05-03&flow=1")
+    assert not any(f["feature"]==same["feature"] for f in only_package["flows"])
     print("release smoke: PASS")
 
 

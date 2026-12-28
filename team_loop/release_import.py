@@ -117,7 +117,7 @@ def timestamp(s, field):
             raise ValueError
         return value.isoformat(" ", timespec="minutes")
     except (ValueError, OverflowError):
-        raise InvalidRow(field, "时间格式应为 YYYY-MM-DD HH:MM") from None
+        raise InvalidRow(field, "请填写有效日期，如 2027-01-15") from None
 
 
 class Importer:
@@ -465,9 +465,9 @@ class Importer:
             origin = node("来源主干", "来源节点")["id"] if new or row.get("来源主干") or row.get("来源节点") else None
             forked = date("实际拉出")
             if forked and not new and self.conn.execute("""SELECT 1 FROM rel_revision v JOIN rel_route r
-                    ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<?3
+                    ON r.revision=v.id AND r.org=v.org WHERE v.org=?1 AND v.feature=?2 AND r.merged<substr(?3,1,10)
                     UNION ALL SELECT 1 FROM rel_revision v JOIN rel_intent i ON i.revision=v.id AND i.org=v.org
-                    WHERE v.org=?1 AND v.feature=?2 AND i.merged<?3 LIMIT 1""",
+                    WHERE v.org=?1 AND v.feature=?2 AND i.merged<substr(?3,1,10) LIMIT 1""",
                     (self.org, self.get("feature", dict(code=code))["id"], forked)).fetchone():
                 raise InvalidRow("实际拉出", "不能晚于已有的实际合入时间")
             f = self.put("feature", dict(code=code), name=val("特性名称", new), subsystem=val("子系统", new),
@@ -504,7 +504,7 @@ class Importer:
                 self.unique("目标节点", *key.values())
                 old = self.get("route", key)
                 merged = date("实际合入") or old.get("merged")
-                if merged and f.get("forked_at") and merged < f["forked_at"]:
+                if merged and f.get("forked_at") and merged[:10] < f["forked_at"][:10]:
                     raise InvalidRow("实际合入", "不能早于特性拉出时间")
                 confirmed = flag("确认随包", old.get("confirmed", 0))
                 if confirmed and not (merged and target.get("packed")):
