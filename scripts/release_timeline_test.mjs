@@ -143,7 +143,55 @@ const dated = {...intent,feature_test_plan:"2027-01-05 11:00",target:2,target_st
 const fig = show(dated);
 assert.match(fig,/拉出 12\/28/);
 assert.match(fig,/转测 01\/05/);
-assert.doesNotMatch(fig,/\d\d:\d\d|rl-entry-path|rl-return/);
+assert.doesNotMatch(fig,/\d\d:\d\d/);
+const forkGraph=layout(withFeaturePlans({...data,flows:[dated]}),range,1200);
+const forkX=forkGraph.dayX("2026-12-28");
+const branchB=forkGraph.lanes.get("B");
+const sourceNode=forkGraph.events.find(t=>t.n.id===dated.origin);
+assert.match(fig,/class="rl-leaf source"[^>]*>\s*<button class="rl-node" data-node="3"/);
+assert.match(fig,/class="rl-caption planned active"/);
+assert.match(fig,/class="rl-row-bg active"/);
+assert.match(fig,/class="rl-origin active" data-link-flow="i8" data-source="3"/);
+assert.ok(fig.includes(`class="rl-entry-path" d="M${sourceNode.x} ${branchB.y} `));
+assert.ok(fig.includes(` H${forkX}"/`));
+assert.doesNotMatch(show({...dated,origin_trunk:null}),/rl-entry-path|undefined/);
+assert.doesNotMatch(show({...dated,forked_at:null}),/rl-entry-path|rl-fork-mark/);
+assert.doesNotMatch(show({...dated,forked_at:"2026-11-17"}),/rl-entry-path|rl-fork-mark/);
+const noPackage=timeline(withFeaturePlans({...data,nodes:[],flows:[dated]}),"i8",range,today,e);
+assert.match(noPackage,/rl-entry-path/);
+assert.match(noPackage,/data-source=""/);
+assert.doesNotMatch(noPackage,/data-node="3"|undefined|NaN/);
+// Multiple targets and same-day builds must keep the exact parent ID, even when the dates coincide.
+const twoTargets=[{...dated,origin:4,origin_trunk:"A",origin_version:"V4",forked_at:today,trunk:"B",target:3},
+  {...dated,origin:4,origin_trunk:"A",origin_version:"V4",forked_at:today,intent:9}];
+const shared=timeline(withFeaturePlans({...data,flows:twoTargets}),4,range,today,e,1630);
+assert.equal(shared.match(/rl-origin active/g).length,2);
+assert.equal(shared.match(/data-source="4"/g).length,2);
+assert.equal(shared.split(`class="rl-entry-path" d="M${p(4).x} ${p(4).lane.y} `).length,3);
+assert.equal(shared.split(`class="rl-fork-mark" cx="${graph.dayX(today)}"`).length,3);
+assert.doesNotMatch(shared,/NaN|undefined/);
+assert.equal(shared.match(/class="rl-return-path"/g).length,2);
+assert.match(fig,/class="rl-return planned active"[^>]*stroke="#bf650b"[^>]*>\s*<path class="rl-return-path"[^>]*stroke-dasharray="6 5"/);
+const mergeX=forkGraph.dayX("2027-01-12");
+assert.ok(fig.includes(`class="rl-return-path" d="M${mergeX} ${forkGraph.lanes.get("A").y+3} `));
+assert.ok(fig.includes(` H${mergeX}" stroke-dasharray="6 5"`));
+const done=show({...dated,merged:"2027-01-10"});
+assert.match(done,/class="rl-return merged active"[^>]*stroke="#008466"/);
+assert.doesNotMatch(done,/stroke-dasharray/);
+assert.ok(done.includes(`class="rl-return-head" d="M${forkGraph.dayX("2027-01-10")} ${forkGraph.lanes.get("A").y+3} l-5 8`));
+// A destination without a version still has a rail. The arrow must point down to it.
+const pending={...dated,trunk:"C",target:null,main_version:null};
+const toC=show(pending);
+const emptyRail=layout(withFeaturePlans({...data,flows:[pending]}),range,1200).lanes.get("C");
+assert.ok(toC.includes(`class="rl-return-head" d="M${mergeX} ${emptyRail.y-3} l-5 -8`));
+assert.doesNotMatch(show({...dated,trunk:null}),/rl-return/);
+assert.doesNotMatch(show({...dated,plan:null}),/rl-return/);
+assert.doesNotMatch(show({...dated,plan:"2027-03-01"}),/rl-return/);
+const sameDay=show({...dated,plan:today});
+assert.ok(sameDay.includes(`class="rl-merge-mark" cx="${forkGraph.dayX(today)}"`));
+assert.ok(sameDay.includes(`class="rl-return-head" d="M${forkGraph.dayX(today)+54} ${forkGraph.lanes.get("A").y+3} `));
+const sameTrunk=show({...dated,trunk:"B",target:3,plan:today});
+assert.ok(sameTrunk.includes(`class="rl-return-head" d="M${forkGraph.dayX(today)+54} ${branchB.y+3} `));
 for (const [kind,day] of [["fork","2026-12-28"],["merge","2027-01-12"]]) {
   assert.ok(fig.includes(`class="rl-${kind}-mark" cx="${graph.dayX(day)}"`));
 }

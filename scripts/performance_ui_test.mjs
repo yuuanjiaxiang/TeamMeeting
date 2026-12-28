@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createRequestScheduler } from '../static/request-scheduler.js';
+import { createRequestScheduler, requestError } from '../static/request-scheduler.js';
 import { createPageRegistry } from '../static/page-registry.js';
 import { groupShiftRows } from '../static/shift-workspace.js';
 import { scoreMonthPeriod } from '../static/score-period.js';
@@ -31,6 +31,14 @@ const aborting = createRequestScheduler({ concurrency: 1, fetchImpl: (_, { signa
 const pending = Promise.allSettled([aborting.read('/a'), aborting.read('/b')]);
 aborting.invalidate();
 assert.ok((await pending).every((r) => r.status === 'rejected' && r.reason.name === 'AbortError' && !r.reason.message));
+const offline = createRequestScheduler({ fetchImpl: async () => { throw new TypeError('Failed to fetch'); } });
+await assert.rejects(offline.read('/a').catch(error => { throw requestError(error, 'GET'); }),
+  {name:'NetworkError', message:/无法连接 TeamMeeting 服务.*重试/});
+for (const msg of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
+  assert.match(requestError(new TypeError(msg), 'POST').message,/提交结果未知/);
+}
+for (const err of [new DOMException('', 'AbortError'), new Error('读取超时'), new TypeError('invalid input'),
+    Object.assign(new Error('未授权'), {status:403})]) assert.equal(requestError(err, 'GET'),err);
 const empty = createRequestScheduler({ fetchImpl: async () => new Response(null, { status: 204 }) });
 assert.equal((await empty.read('/empty')).status, 204);
 const modules = createPageRegistry();

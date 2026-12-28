@@ -1,3 +1,10 @@
+// Only translate transport failures. Preserve cancellations, timeouts and HTTP errors.
+export function requestError(error, method) {
+  if (!(error instanceof TypeError) || !/^(Failed to fetch|Load failed|NetworkError when attempting to fetch resource)/i.test(error.message)) return error;
+  const hint = method === "GET" ? "请检查网络和服务状态后重试" : "提交结果未知，请恢复连接后先核对结果";
+  return Object.assign(new Error("无法连接 TeamMeeting 服务，" + hint, { cause: error }), { name: "NetworkError" });
+}
+
 // Only in-flight reads are shared. Completed business responses are never cached.
 export function createRequestScheduler({ concurrency = 4, timeoutMs = 20000, fetchImpl = fetch } = {}) {
   let active = 0;

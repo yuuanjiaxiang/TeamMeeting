@@ -100,7 +100,7 @@ export function layout(data,range,width) {
     return lane;
   }
   for (const t of trunks) {
-    row(t,64);
+    row({...t,buildXs:[]},64);
     for (const n of children.get(t.code) || []) row({code:n.lane,feature:true,n,color:t.color},56);
   }
   const days = [], builds = new Map();
@@ -137,7 +137,11 @@ export function layout(data,range,width) {
     const group = buckets.get(day);
     if (!group) continue;
     days.push(slot);
-    for (const [trunk,list] of group) list.forEach((n,i)=>events.push({n,x:slot.x+i*110,lane:lanes.get(trunk)}));
+    for (const [trunk,list] of group) list.forEach((n,i)=>{
+      const lane=lanes.get(trunk), x=slot.x+i*110;
+      lane.buildXs.push(x);
+      events.push({n,x,lane});
+    });
   }
   for (const n of flow) events.push({n,lane:lanes.get(n.lane),x:dayX(n.stamp.slice(0,10))});
   return {lanes,rows,width:full,height:y+8,names,scale:lo,events,days,dayX,range};
@@ -174,10 +178,10 @@ function ruler(g,now) {
   return `<div class="rl-ruler"><strong>分支 / 特性</strong><div>${ticks.join("")}</div></div>${grid.join("")}`;
 }
 
-function version({n,x,lane},selected,e) {
+function version({n,x,lane},selected,e,source) {
   const when = n.test_plan ? "预计转测" : n.tested ? "实际转测" : n.packed ? "实际出包" : "计划出包";
   const hint = `${n.trunk} · ${n.version} · ${when} ${n.stamp.slice(0,10)} · 随包 ${n.actual||0} / 计划 ${n.planned||0}`;
-  return `<div class="rl-leaf" style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
+  return `<div class="rl-leaf${n.id===source?" source":""}" style="left:${x}px;top:${lane.y}px;--branch:${lane.color}">
     <button class="rl-node" data-node="${n.id}" aria-pressed="${n.id===selected}" title="${e(hint)}" aria-label="${e(hint)}">
       <b>${e(n.version)}</b><small>${shortDate(n.stamp)}</small></button>
     ${n.branches?`<button class="rl-children" data-branches="${n.id}" aria-haspopup="dialog"
@@ -186,22 +190,61 @@ function version({n,x,lane},selected,e) {
 
 const mode = n => n.merged ? "merged" : n.trunk ? "planned" : "open";
 const grade = n => n.merged ? "已合入" : n.trunk ? "预计合入" : "待安排";
-const origin = n => n.origin_version ? n.origin_trunk+" · "+n.origin_version : "来源待定";
+const origin = n => n.origin_trunk ? [n.origin_trunk,n.origin_version].filter(Boolean).join(" · ") : "来源待定";
 const hint = n => [n.name,n.branch,n.version,"拉出自 "+origin(n),n.forked_at?.slice(0,10) || "拉出日期待定",
   "预计转测 "+(n.test_plan?.slice(0,10) || "待定"),grade(n)+" "+destination(n),(n.merged || n.plan)?.slice(0,10) || "日期待定"].filter(Boolean).join("  /  ");
 
-function badge(t,e) {
+function badge(t,e,selected) {
   const style=`top:${t.y}px;--branch:${t.color};height:${t.height}px`;
   if (!t.feature) return `<div class="rl-branch" style="${style}" title="${e(t.name || t.code)}">${branchIcon}
     <b>${e(t.code)}</b>${t.name && t.name!==t.code ? `<span>${e(t.name)}</span>`:""}</div>`;
   const n=t.n;
-  return `<button class="rl-caption ${mode(n)}" style="${style}" data-select-flow="${n.id}" title="${e(hint(n))}">
+  return `<button class="rl-caption ${mode(n)}${n.id===selected?" active":""}" style="${style}" data-select-flow="${n.id}" title="${e(hint(n))}">
     <b>${e(n.name || n.branch || n.version)}</b><small>${e(origin(n))} → ${e(destination(n))}</small></button>`;
 }
 
-// The source and destination packages identify the branches, never the event dates.
+// A package identifies the source, but the fork marker always uses the feature's date.
+// Routes that share a source share the vertical part of the connector.
+function forkLink(n, fork, y, g, versions, selected) {
+  if (!fork?.visible || !n.origin_trunk) return "";
+  const source=g.lanes.get(n.origin_trunk);
+  const node=versions.get(n.origin);
+  if (!source || source.feature || (node && node.lane!==source)) return "";
+  const {x}=fork, sy=source.y;
+  // The source package may be outside the window or hidden by a target filter.
+  // In that case leave the correct branch at the fork date, with no invented node.
+  const sx=node?.x ?? x;
+  const bend=Math.min(sx,x-44), radius=14;
+  const d=`M${sx} ${sy} C${sx} ${sy+24} ${bend} ${sy+22} ${bend} ${sy+35} V${y-radius} Q${bend} ${y} ${bend+radius} ${y} H${x}`;
+  const active=selected===n.id || (node && selected===node.n.id);
+  return `<g class="rl-origin${active?" active":""}" data-link-flow="${n.id}" data-source="${node?.n.id ?? ""}" stroke="${source.color}">
+    <path class="rl-entry-path" d="${d}"/>
+    ${node ? "" : `<circle cx="${sx}" cy="${sy}" r="4" fill="white"/>`}</g>`;
+}
+
+// Return to the destination rail on the merge date, independent of its package date.
+// Start the SVG path at the tip so shared dashed segments stay in phase.
+function mergeLink(n, merge, y, g, selected, color) {
+  const target=g.lanes.get(n.trunk);
+  if (!merge?.visible || !n.trunk || !target || target.feature) return "";
+  const {x}=merge, direction=Math.sign(target.y-y);
+  // Keep the milestone fixed even if the arrowhead must clear a version card.
+  // Adjacent build centers on one rail are at least 110 px apart.
+  const build=target.buildXs.find(b=>Math.abs(b-x)<54);
+  const tipX=build==null ? x : build+(x<build ? -54 : 54);
+  const tip=target.y-direction*3;
+  // Separate upward and downward traffic and leave the date label clear.
+  const bend=Math.min(g.width-5,x+(direction>0 ? 74 : 53));
+  const r=14;
+  const d=`M${tipX} ${tip} v${-direction*8} C${tipX} ${tip-direction*24} ${bend} ${tip-direction*19} ${bend} ${tip-direction*34} V${y+direction*r} Q${bend} ${y} ${bend-r} ${y} H${x}`;
+  const active=n.id===selected || (n.target!=null && n.target===selected);
+  return `<g class="rl-return ${mode(n)}${active?" active":""}" data-link-flow="${n.id}" data-target-node="${n.target ?? ""}" stroke="${color}">
+    <path class="rl-return-path" d="${d}"${n.merged ? "" : ' stroke-dasharray="6 5"'}/>
+    <path class="rl-return-head" d="M${tipX} ${tip} l-5 ${-direction*8} h10 Z" fill="${color}" stroke="none"/></g>`;
+}
+
 // Keep the marks at their true positions even when their labels must share a line.
-function flowRow({n,lane},g,selected,e) {
+function flowRow({n,lane},g,versions,selected,e) {
   const {y}=lane, {range,dayX,names,width}=g;
   const active=n.id===selected, state=mode(n);
   const color=n.merged ? "#008466" : n.trunk ? "#bf650b" : "#758399";
@@ -247,7 +290,9 @@ function flowRow({n,lane},g,selected,e) {
         style="left:${Math.max(names+margin,Math.min(width-margin,x))}px">${e(text)}</button>`;
     }).join("")}
   </div>`;
-  return {svg,control};
+  const link=forkLink(n,events.find(t=>t.kind==="fork"),y,g,versions,selected)
+    + mergeLink(n,events.find(t=>t.kind==="merge"),y,g,selected,color);
+  return {link,svg,control};
 }
 
 export function timeline(data,selected,range,now,e,width=1200,writable=false) {
@@ -258,16 +303,19 @@ export function timeline(data,selected,range,now,e,width=1200,writable=false) {
   }
   const g=layout(data,range,width);
   const main=g.events.filter(t=>!t.n.flow);
-  const flows=g.events.filter(t=>t.n.flow).map(t=>flowRow(t,g,selected,e));
-  const lines=g.rows.map(t=>`<div class="${t.feature?"rl-row-bg":"rl-rail-bg"}" style="top:${t.y}px;height:${t.height}px;--branch:${t.color}"
+  const versions=new Map(main.map(t=>[t.n.id,t]));
+  const source=data.nodes.find(n=>n.flow && n.id===selected)?.origin;
+  const flows=g.events.filter(t=>t.n.flow).map(t=>flowRow(t,g,versions,selected,e));
+  const lines=g.rows.map(t=>`<div class="${t.feature?"rl-row-bg":"rl-rail-bg"}${t.feature && t.n.id===selected?" active":""}" style="top:${t.y}px;height:${t.height}px;--branch:${t.color}"
     ${t.feature ? `data-band="${t.n.id}"`:""}>${t.feature?"":'<div class="rl-track"></div>'}</div>`).join("");
   return `<div class="rl-canvas" data-scale="${g.scale}" style="width:${g.width}px;height:${g.height}px;--names:${g.names}px">
     ${ruler(g,now)}
     <div class="rl-clip"><div class="rl-motion">${lines}
-      <svg class="rl-forks" width="${g.width}" height="${g.height}" fill="none" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">${flows.map(r=>r.svg).join("")}</svg>
-      ${writable ? insertionTracks(g,range,e) : ""}${main.map(t=>version(t,selected,e)).join("")}${flows.map(r=>r.control).join("")}
+      <svg class="rl-forks" width="${g.width}" height="${g.height}" fill="none" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+        <g class="rl-links">${flows.map(r=>r.link).join("")}</g>${flows.map(r=>r.svg).join("")}</svg>
+      ${writable ? insertionTracks(g,range,e) : ""}${main.map(t=>version(t,selected,e,source)).join("")}${flows.map(r=>r.control).join("")}
     </div></div>
-    <div class="rl-names">${g.rows.map(t=>badge(t,e)).join("")}</div>
+    <div class="rl-names">${g.rows.map(t=>badge(t,e,selected)).join("")}</div>
   </div>`;
 }
 

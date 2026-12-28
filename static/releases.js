@@ -1,4 +1,4 @@
-import { flowId, destination, today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261228-dates";
+import { flowId, destination, today, shiftDay, period, timeline, bindTimeline, withFeaturePlans, normalizeCalendar } from "./release-timeline.js?v=20261229-forks";
 import { dateAttrs, datePayload, mergeForm, changeDestination, bindPicker, changeRows, forkForm, importPanel, nodeForm, presetForm, presetRows } from "./release-planning.js?v=20261228-dates";
 import { calendarDays, dayDialog, previewDay, releaseTabs, yearView } from "./release-calendar.js?v=20261228-dates";
 import { planSource, trunkButton, trunkSettings } from "./release-trunks.js?v=20261220-calendar";
@@ -91,7 +91,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
         <button data-today>今天</button>
         <button data-sfds hidden>特性需求清单</button>
         <button data-full aria-pressed="false">放大查看</button>
-        <span class="rl-key"><i></i>预计合入<i class="done"></i>已合入<i class="test"></i>转测</span>
+        <span class="rl-key"><i class="fork"></i>拉出<i class="test"></i>转测<i></i>预计合入<i class="done"></i>已合入</span>
         <small class="rl-count"></small>
       </div>
       <div class="rl-view" role="region" tabindex="0" aria-label="版本分支图，按左右方向键查看更早或更晚的版本"></div>
@@ -276,6 +276,14 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     for (const el of root.querySelectorAll("[data-band],[data-line],.rl-caption")) {
       el.classList.toggle("active",(el.dataset.band || el.dataset.line || el.dataset.selectFlow)===String(node.id));
     }
+    for (const link of root.querySelectorAll("[data-link-flow]")) {
+      const {linkFlow,source,targetNode}=link.dataset;
+      const active=linkFlow===String(node.id) || (source || targetNode)===String(node.id);
+      link.classList.toggle("active",active);
+      if (active) link.parentNode.append(link);
+    }
+    $(".rl-leaf.source")?.classList.remove("source");
+    if (node.flow && node.origin) $(`.rl-leaf [data-node="${node.origin}"]`)?.closest(".rl-leaf").classList.add("source");
     const line=$(`[data-line="${node.id}"]`);
     if (line) line.parentNode.append(line);
     if (node.flow) {
@@ -604,13 +612,23 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
     const g=generation, request=++traceSeq;
     const current=()=>alive(g) && request===traceSeq;
     clearTimeout(syncTimer);
+    if (!$(".rl-sfds")) show("特性需求清单",'<div role="status" data-sfds-loading>正在读取清单…</div>');
+    else if (!refresh) $("[data-sync-status]").textContent="正在读取清单…";
+    $(".rl-alert").replaceChildren();
     function failed(err) {
-      if (!current()) return;
+      if (!current() || err.name==="AbortError") return;
+      $("[data-sfds-loading]")?.remove();
       const button=$("[data-sfds-refresh]");
-      if (button) button.disabled=false;
+      // A lost reply may mean a sync is already running. Retry only the read.
+      if (button) button.disabled=true;
       const status=$("[data-sync-status]");
-      if (status) status.textContent="";
+      if (status) status.textContent="同步状态待确认";
       error(err);
+      const retry=document.createElement("button");
+      retry.type="button";
+      retry.dataset.sfdsRetry="";
+      retry.textContent="重新读取清单";
+      $(".rl-alert").append(" ",retry);
     }
     function render(data, completed) {
       requireLists(data,"特性需求","items");
@@ -651,7 +669,6 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       if (refresh) {
         $("[data-sfds-refresh]").disabled=true;
         $("[data-sync-status]").textContent="正在同步…";
-        $(".rl-alert").textContent="";
         await api(base+"sfds",{method:"POST",body:"{}"});
         if (current()) poll();
       } else {
@@ -680,7 +697,7 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       if (node===current && traceDetail?.feature.id===current.feature) return openPreset(null,"","target");
       return;
     }
-    if ("sfds" in d) return openSfds();
+    if ("sfds" in d || "sfdsRetry" in d) return openSfds();
     if ("sfdsRefresh" in d && canImport()) return openSfds(true);
     if ("trunks" in d) return openTrunks();
     if ("annual" in d) return loadYear(year || Number((center || today()).slice(0,4)));
@@ -715,8 +732,21 @@ export function createReleases({ root, api, canOperate, escapeHtml: e, toast, in
       if (selected===node && btn.classList.contains("rl-caption")) {
         const view=$(".rl-view"), box=view.getBoundingClientRect();
         const pos=$(`[data-node="${selected.id}"]`).getBoundingClientRect();
+        const fork=$(`[data-line="${selected.id}"] .rl-fork-mark`)?.getBoundingClientRect();
         const left=box.left+$(".rl-names").offsetWidth;
-        if (pos.left<left || pos.right>box.right) view.scrollLeft+=(pos.left+pos.right-left-box.right)/2;
+        let start=fork ? Math.min(fork.left-48,pos.left) : pos.left;
+        let end=fork ? Math.max(fork.right+48,pos.right) : pos.right;
+        for (const el of [$(`.rl-return[data-link-flow="${selected.id}"]`),$(".rl-leaf.source .rl-node")]) {
+          if (!el) continue;
+          const bounds=el.getBoundingClientRect();
+          if (Math.max(end,bounds.right)-Math.min(start,bounds.left)<=box.right-left) {
+            start=Math.min(start,bounds.left);
+            end=Math.max(end,bounds.right);
+          }
+        }
+        if (start<left || end>box.right) {
+          view.scrollLeft+=end-start>box.right-left ? start-left : (start+end-left-box.right)/2;
+        }
       }
       if (selected===node && selected.flow) $(".rl-detail").scrollIntoView({block:"nearest"});
       return;

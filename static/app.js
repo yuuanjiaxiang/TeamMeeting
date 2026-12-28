@@ -1,6 +1,6 @@
 import { createTeamMaps } from "./team-maps.js";
 import { bindDelegation } from "./module-admin.js?v=20261227";
-import { createReleases } from "./releases.js?v=20261228-dates";
+import { createReleases } from "./releases.js?v=20261229-forks";
 import { createThanksInsights } from "./thanks-insights.js";
 import "./vendor/emoji-picker-element/index.js";
 import zhCnEmojiI18n from "./vendor/emoji-picker-element/i18n/zh_CN.js";
@@ -9,7 +9,7 @@ import { meetingParticipants } from "./meeting-participants.js";
 import { createMeetingWorkspace } from "./meeting-workspace.js?v=20261227-modules";
 import { buildMinutesDocument } from "./meeting-minutes.js";
 import { createDashboardDetails } from "./dashboard-details.js";
-import { createRequestScheduler } from "./request-scheduler.js";
+import { createRequestScheduler, requestError } from "./request-scheduler.js?v=20261229-forks";
 import { createShiftWorkspace } from "./shift-workspace.js";
 import { createPageRegistry } from "./page-registry.js";
 import { scoreMonthPeriod, initializeScorePeriod } from "./score-period.js";
@@ -571,9 +571,14 @@ async function api(path, options = {}) {
   // Keep remote-customized authentication transport unchanged.
   const authRequest = /^\/api\/(me(?:[/?]|$)|login|logout|sso(?:[/?]|$)|sessions(?:[/?]|$))/.test(path);
   const scope = JSON.stringify([generation, orgPath, isAdminView()]);
-  const response = method === "GET" && !authRequest
-    ? await requestScheduler.read(path, fetchOptions, scope)
-    : await fetch(path, fetchOptions);
+  let response;
+  try {
+    response = method === "GET" && !authRequest
+      ? await requestScheduler.read(path, fetchOptions, scope)
+      : await fetch(path, fetchOptions);
+  } catch (error) {
+    throw requestError(error, method);
+  }
   if (method === "GET" && !authRequest && (generation !== authGeneration || orgPath !== selectedOrganizationPath())) {
     throw Object.assign(new Error(""), { name: "AbortError" });
   }

@@ -56,6 +56,9 @@
 #releases [data-trunk] { max-width:clamp(120px,12vw,200px); text-overflow:ellipsis; }
 #releases .rl-key { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--rl-muted); }
 #releases .rl-key i { width:25px; margin-left:7px; border-top:2px dashed #bc620c; }
+#releases .rl-key .fork {
+  width:16px; height:11px; border:solid #2767c9; border-width:0 0 2px 2px; border-radius:0 0 0 7px;
+}
 #releases .rl-key .done { border-top:2px solid #008466; }
 #releases .rl-key .test { width:8px; height:8px; border:2px solid #326bce; transform:rotate(45deg); }
 #releases.rl-full { position:fixed; inset:0; padding:14px; z-index:1100; overflow:auto; background:#f1f5fb; align-content:start; }
@@ -96,7 +99,10 @@ body:has(#releases.rl-full) { overflow:hidden; }
 #releases .rl-row-bg.active { background:#eef5ff; }
 #releases .rl-track { position:absolute; top:calc(50% - 1.5px); width:100%; height:3px; background:var(--branch); }
 #releases .rl-forks { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-#releases .rl-flow { opacity:.62; }
+#releases .rl-links > g { opacity:.56; stroke-width:1.8; }
+#releases .rl-links > g.active { opacity:1; stroke-width:2.7; }
+#releases .rl-leaf.source .rl-node { outline:2px solid var(--branch); outline-offset:2px; }
+#releases .rl-flow { opacity:.72; }
 #releases .rl-flow.active { opacity:1; stroke-width:3.3; }
 #releases .rl-names {
   position:sticky; left:0; z-index:3; margin-top:-38px; height:100%; width:var(--names);
@@ -140,7 +146,7 @@ body:has(#releases.rl-full) { overflow:hidden; }
 #releases .rl-view .rl-flow-row button.rl-flow-label {
   position:absolute; top:-16px; transform:translate(-50%,-50%); display:block;
   width:max-content; min-height:18px; font-size:12px; line-height:16px; padding:1px 4px;
-  white-space:nowrap; border:none; border-radius:4px; background:transparent; color:#415675;
+  white-space:nowrap; border:none; border-radius:4px; background:white; color:#415675;
 }
 #releases .rl-view .rl-flow-row button.rl-test-label { top:15px; color:#275fb4; }
 #releases .rl-view .rl-flow-row button.rl-merge-label { color:var(--branch); font-weight:600; }
